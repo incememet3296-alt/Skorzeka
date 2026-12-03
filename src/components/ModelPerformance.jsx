@@ -90,8 +90,8 @@ export default function ModelPerformance({ isAdmin = false }) {
       </div>
       {backtestError && <div className="mp-error"><AlertCircle size={15}/>{backtestError}</div>}
       {backtest && <><div className="mp-backtest-meta">{backtest.tested_matches} maç test edildi · {backtest.skipped_insufficient_history} maç yetersiz geçmiş nedeniyle atlandı · {backtest.historical_matches_processed} geçmiş kayıt tarandı</div>
-        <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th></tr></thead><tbody>
-          {[["Maç sonucu (1X2)",backtest.markets.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score]].map(([name,item])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td></tr>)}
+        <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th><th>Lig baz Brier</th></tr></thead><tbody>
+          {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
         </tbody></table></div>
         {backtest.markets.one_x_two?.reliability?.length > 0 && <div className="mp-reliability">
           <b>1X2 olasılık kalibrasyonu</b>
