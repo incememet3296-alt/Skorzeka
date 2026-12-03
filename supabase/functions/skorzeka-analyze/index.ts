@@ -26,21 +26,26 @@ function weightedAverage(rows: any[], teamId: string) {
   });
   return { gf: gf / Math.max(weightSum, 0.0001), ga: ga / Math.max(weightSum, 0.0001), n: rows.length };
 }
-function getElo(teamId: string, matches: any[], homeAdvantage = 55) {
+function buildGlobalElo(matches: any[], homeAdvantage = 55) {
   const ratings: Record<string, number> = {};
   const ordered = [...matches].sort((a,b) => new Date(a.kickoff_at).getTime() - new Date(b.kickoff_at).getTime());
   for (const m of ordered) {
     const h = m.home_team_id, a = m.away_team_id;
+    if (!h || !a || m.home_score === null || m.away_score === null) continue;
     if (ratings[h] === undefined) ratings[h] = 1500;
     if (ratings[a] === undefined) ratings[a] = 1500;
     const rh = ratings[h] + homeAdvantage, ra = ratings[a];
     const expected = 1 / (1 + Math.pow(10, (ra - rh) / 400));
-    const actual = Number(m.home_score) > Number(m.away_score) ? 1 : Number(m.home_score) === Number(m.away_score) ? 0.5 : 0;
-    const k = 20;
-    ratings[h] += k * (actual - expected);
-    ratings[a] -= k * (actual - expected);
+    const hs = Number(m.home_score), as = Number(m.away_score);
+    const actual = hs > as ? 1 : hs === as ? 0.5 : 0;
+    const margin = Math.abs(hs - as);
+    const marginFactor = margin > 1 ? Math.log(margin + 1) * (2.2 / (Math.abs(rh - ra) * 0.001 + 2.2)) : 1;
+    const k = 20 * marginFactor;
+    const change = k * (actual - expected);
+    ratings[h] += change;
+    ratings[a] -= change;
   }
-  return ratings[teamId] ?? 1500;
+  return ratings;
 }
 
 Deno.serve(async (req: Request) => {
@@ -118,14 +123,37 @@ Deno.serve(async (req: Request) => {
   const shrink = (value: number, baseline: number, n: number) => (value * Math.min(n / 10, 0.8)) + baseline * (1 - Math.min(n / 10, 0.8));
   const hGF = shrink(h.gf, leagueHome, h.n), hGA = shrink(h.ga, leagueAway, h.n);
   const aGF = shrink(a.gf, leagueAway, a.n), aGA = shrink(a.ga, leagueHome, a.n);
-  const lambdaHome = Math.max(0.15, Math.min(4.5, leagueHome * (hGF / Math.max(leagueHome, 0.25)) * (aGA / Math.max(leagueHome, 0.25))));
-  const lambdaAway = Math.max(0.15, Math.min(4.5, leagueAway * (aGF / Math.max(leagueAway, 0.25)) * (hGA / Math.max(leagueAway, 0.25))));
+  // Global Elo is reconstructed chronologically from every available completed match,
+  // not just the two clubs' last few fixtures.
+  const eloRows: any[] = [];
+  for (let offset = 0; offset < 10000; offset += 1000) {
+    const { data, error } = await db.from("matches")
+      .select("home_team_id,away_team_id,home_score,away_score,kickoff_at")
+      .eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null)
+      .lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: true })
+      .range(offset, offset + 999);
+    if (error) return json({ error: "Takım güç geçmişi alınamadı: " + error.message }, 500);
+    eloRows.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const eloRatings = buildGlobalElo(eloRows);
+  const eloHome = eloRatings[match.home_team_id] ?? 1500;
+  const eloAway = eloRatings[match.away_team_id] ?? 1500;
+  const eloDifference = eloHome + 55 - eloAway;
+  // Elo influences expected goals before the score matrix is built. All markets
+  // below are then calculated from this single coherent distribution.
+  const eloFactor = Math.max(0.88, Math.min(1.14, Math.exp(eloDifference / 400 * 0.18)));
+  const rawHomeLambda = leagueHome * (hGF / Math.max(leagueHome, 0.25)) * (aGA / Math.max(leagueHome, 0.25));
+  const rawAwayLambda = leagueAway * (aGF / Math.max(leagueAway, 0.25)) * (hGA / Math.max(leagueAway, 0.25));
+  const lambdaHome = Math.max(0.15, Math.min(4.5, rawHomeLambda * eloFactor));
+  const lambdaAway = Math.max(0.15, Math.min(4.5, rawAwayLambda / eloFactor));
 
   const matrix: number[][] = [];
   let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0;
-  for (let hg = 0; hg <= 10; hg++) {
+  const maxGoals = 12;
+  for (let hg = 0; hg <= maxGoals; hg++) {
     matrix[hg] = [];
-    for (let ag = 0; ag <= 10; ag++) {
+    for (let ag = 0; ag <= maxGoals; ag++) {
       let p = poisson(lambdaHome, hg) * poisson(lambdaAway, ag);
       const rho = -0.06;
       if (hg === 0 && ag === 0) p *= (1 - lambdaHome * lambdaAway * rho);
@@ -136,26 +164,17 @@ Deno.serve(async (req: Request) => {
       total += matrix[hg][ag];
     }
   }
-  for (let hg = 0; hg <= 10; hg++) for (let ag = 0; ag <= 10; ag++) {
+  for (let hg = 0; hg <= maxGoals; hg++) for (let ag = 0; ag <= maxGoals; ag++) {
     const p = matrix[hg][ag] / total;
     if (hg > ag) homeWin += p; else if (hg === ag) draw += p; else awayWin += p;
     if (hg + ag >= 3) over25 += p;
     if (hg > 0 && ag > 0) btts += p;
   }
 
-  const allHistory = [...new Map([...homeHistory, ...awayHistory].map(m => [m.id, m])).values()];
-  const eloHome = getElo(match.home_team_id, allHistory);
-  const eloAway = getElo(match.away_team_id, allHistory);
-  const eloExpected = 1 / (1 + Math.pow(10, (eloAway - (eloHome + 55)) / 400));
-  const eloDraw = draw;
-  const modelHome = homeWin * 0.82 + (1 - eloDraw) * eloExpected * 0.18;
-  const modelAway = awayWin * 0.82 + (1 - eloDraw) * (1 - eloExpected) * 0.18;
-  const modelDraw = draw;
-  const norm = modelHome + modelDraw + modelAway;
   const probabilities = {
-    home_win: Number((modelHome / norm * 100).toFixed(1)),
-    draw: Number((modelDraw / norm * 100).toFixed(1)),
-    away_win: Number((modelAway / norm * 100).toFixed(1)),
+    home_win: Number((homeWin * 100).toFixed(1)),
+    draw: Number((draw * 100).toFixed(1)),
+    away_win: Number((awayWin * 100).toFixed(1)),
     over_2_5: Number((over25 * 100).toFixed(1)),
     under_2_5: Number(((1 - over25) * 100).toFixed(1)),
     btts_yes: Number((btts * 100).toFixed(1)),
@@ -164,15 +183,20 @@ Deno.serve(async (req: Request) => {
   const scores: any[] = [];
   for (let hg = 0; hg <= 7; hg++) for (let ag = 0; ag <= 7; ag++) scores.push({ score: hg + "-" + ag, probability: Number((matrix[hg][ag] / total * 100).toFixed(2)) });
   scores.sort((x,y) => y.probability - x.probability);
-  const confidence = Math.round(Math.min(80, 30 + Math.min(homeHistory.length, awayHistory.length) * 2.5 + Math.min(baselineRows.length, 100) * 0.1));
+  const dataCoverage = Math.round(Math.min(95,
+    20 + Math.min(homeHistory.length, 12) * 2 + Math.min(awayHistory.length, 12) * 2 +
+    Math.min(baselineRows.length, 200) * 0.08 + Math.min(eloRows.length, 1000) * 0.015
+  ));
+  const confidence = dataCoverage; // Kept for older clients; this is coverage, not calibrated confidence.
   const summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
   const metrics = {
-    expected_goals: { home: Number(lambdaHome.toFixed(2)), away: Number(lambdaAway.toFixed(2)) },
+    expected_goals: { home: Number(lambdaHome.toFixed(2)), away: Number(lambdaAway.toFixed(2)), source: "Skorzeka gol modeli; sağlayıcı xG verisi değildir." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
-    elo: { home: Math.round(eloHome), away: Math.round(eloAway) },
+    elo: { home: Math.round(eloHome), away: Math.round(eloAway), home_advantage: 55, matches_processed: eloRows.length },
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
-    model_note: "Poisson + Dixon-Coles low-score adjustment + Elo blend. Probabilities are estimates, not guarantees."
+    data_coverage: dataCoverage,
+    model_note: "Poisson + Dixon-Coles + global chronological Elo. All probabilities derive from one score distribution; estimates are not guarantees."
   };
   const { data: run, error: runError } = await db.from("analysis_runs").insert({
     match_id: match.id, model_name: "Skorzeka Poisson-DC-Elo v1", analysis_type: "pre_match",
