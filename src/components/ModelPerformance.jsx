@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, AlertCircle, BarChart3, CheckCircle2, Database, Gauge, ShieldCheck } from "lucide-react";
+import { Activity, AlertCircle, BarChart3, CheckCircle2, Database, Gauge, ShieldCheck, RefreshCw } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import "./model-performance.css";
 
@@ -28,10 +28,24 @@ function scoreGroups(rows) {
   return results;
 }
 
-export default function ModelPerformance() {
+export default function ModelPerformance({ isAdmin = false }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [backtest, setBacktest] = useState(null);
+  const [backtestLoading, setBacktestLoading] = useState(false);
+  const [backtestError, setBacktestError] = useState("");
+
+  const runBacktest = async () => {
+    setBacktestLoading(true); setBacktestError("");
+    try {
+      const { data, error } = await supabase.functions.invoke("skorzeka-backtest", { body: { limit: 150 } });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      setBacktest(data);
+    } catch (e) { setBacktestError(e.message || "Geriye dönük test çalıştırılamadı."); }
+    finally { setBacktestLoading(false); }
+  };
 
   useEffect(() => {
     let active = true;
@@ -70,6 +84,18 @@ export default function ModelPerformance() {
       <article><span>Brier skoru</span><b>{loading ? "…" : fmt(metrics.brier)}</b><small>Düşük değer daha iyi · çok sınıflı olasılık hatası</small><Gauge/></article>
       <article><span>Log Loss</span><b>{loading ? "…" : fmt(metrics.logLoss)}</b><small>Düşük değer daha iyi · doğru sonuca verilen olasılık</small><BarChart3/></article>
     </div>
+    {isAdmin && <section className="surface mp-backtest">
+      <div className="mp-section-title"><div><span className="eyebrow">KRONOLOJİK MODEL TESTİ</span><h2>Geçmiş maçlarda yeniden dene</h2><p>Modeli geçmiş maçlara, her maçın öncesinde bilinen verilerle uygular. Test sonuçları mevcut tahmin arşivinden ayrı tutulur.</p></div>
+        <button className="btn-secondary" onClick={runBacktest} disabled={backtestLoading}><RefreshCw size={15} className={backtestLoading?"mp-spin":""}/>{backtestLoading?"Test ediliyor...":"Geriye dönük test"}</button>
+      </div>
+      {backtestError && <div className="mp-error"><AlertCircle size={15}/>{backtestError}</div>}
+      {backtest && <><div className="mp-backtest-meta">{backtest.tested_matches} maç test edildi · {backtest.skipped_insufficient_history} maç yetersiz geçmiş nedeniyle atlandı · {backtest.historical_matches_processed} geçmiş kayıt tarandı</div>
+        <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th></tr></thead><tbody>
+          {[["Maç sonucu (1X2)",backtest.markets.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score]].map(([name,item])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td></tr>)}
+        </tbody></table></div>
+        <small className="mp-backtest-note">{backtest.note}</small>
+      </>}
+    </section>}
     <section className="surface mp-surface">
       <div className="mp-section-title"><div><span className="eyebrow">GERÇEK SONUÇLAR</span><h2>Pazar bazında model kalitesi</h2></div><span className="mp-sample">{metrics.count} doğrulanmış grup</span></div>
       <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Analiz türü</th><th>Örneklem</th><th>Brier</th><th>Log Loss</th></tr></thead><tbody>{metrics.byMarket.map(item => <tr key={item.market}><td>{marketName(item.market)}</td><td>{item.count}</td><td>{fmt(item.brier)}</td><td>{fmt(item.logLoss)}</td></tr>)}</tbody></table></div>
