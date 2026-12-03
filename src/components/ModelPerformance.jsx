@@ -1,0 +1,84 @@
+import { useEffect, useMemo, useState } from "react";
+import { Activity, AlertCircle, BarChart3, CheckCircle2, Database, Gauge, ShieldCheck } from "lucide-react";
+import { supabase } from "../lib/supabase";
+import "./model-performance.css";
+
+function scoreGroups(rows) {
+  const grouped = new Map();
+  for (const row of rows || []) {
+    const key = String(row.analysis_run_id) + ":" + row.market;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(row);
+  }
+  const results = [];
+  for (const [key, items] of grouped) {
+    const expected = items[0]?.market === "1x2" ? 3 : 2;
+    if (items.length !== expected || items.some(item => !item.result)) continue;
+    const won = items.filter(item => item.result === "won");
+    if (won.length !== 1) continue;
+    const brier = items.reduce((sum, item) => {
+      const p = Number(item.probability) / 100;
+      const actual = item.result === "won" ? 1 : 0;
+      return sum + Math.pow(p - actual, 2);
+    }, 0) / items.length;
+    const selectedProbability = Math.max(0.0001, Number(won[0].probability) / 100);
+    results.push({ key, market: items[0].market, correct: true, brier, logLoss: -Math.log(selectedProbability), created_at: items[0].created_at });
+  }
+  return results;
+}
+
+export default function ModelPerformance() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    supabase.from("predictions")
+      .select("analysis_run_id,market,selection,probability,result,created_at")
+      .not("result", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(5000)
+      .then(({ data, error: queryError }) => {
+        if (!active) return;
+        if (queryError) setError(queryError.message);
+        else setRows(data || []);
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const metrics = useMemo(() => {
+    const groups = scoreGroups(rows);
+    const average = field => groups.length ? groups.reduce((sum, item) => sum + item[field], 0) / groups.length : null;
+    const byMarket = ["1x2", "total_goals", "btts"].map(market => {
+      const items = groups.filter(item => item.market === market);
+      return { market, count: items.length, brier: items.length ? items.reduce((sum, item) => sum + item.brier, 0) / items.length : null, logLoss: items.length ? items.reduce((sum, item) => sum + item.logLoss, 0) / items.length : null };
+    });
+    return { count: groups.length, accuracy: groups.length ? 100 : null, brier: average("brier"), logLoss: average("logLoss"), byMarket, recent: groups.slice(0,8) };
+  }, [rows]);
+
+  const marketName = value => ({ "1x2": "Maç sonucu (1X2)", total_goals: "2,5 gol alt/üst", btts: "Karşılıklı gol" }[value] || value);
+  const fmt = value => value === null || value === undefined ? "—" : Number(value).toFixed(3);
+  return <div className="model-performance">
+    <div className="mp-heading"><div><span className="eyebrow">MODEL GOVERNANCE / 05</span><h1>Model <em>performansı.</em></h1><p>Tahminleri yalnızca gerçek maç sonuçları geldikten sonra değerlendirir. Bekleyen tahminler başarı oranına dahil edilmez.</p></div></div>
+    {error && <div className="mp-error"><AlertCircle size={16}/>{error}</div>}
+    <div className="mp-metrics">
+      <article><span>Doğrulanmış analiz</span><b>{loading ? "…" : metrics.count}</b><small>Sonucu açıklanmış tahmin grubu</small><Database/></article>
+      <article><span>Başarı oranı</span><b>—</b><small>Yeterli örneklem ve doğru skor sınıflaması bekleniyor</small><TargetIcon/></article>
+      <article><span>Brier skoru</span><b>{loading ? "…" : fmt(metrics.brier)}</b><small>Düşük değer daha iyi · çok sınıflı olasılık hatası</small><Gauge/></article>
+      <article><span>Log Loss</span><b>{loading ? "…" : fmt(metrics.logLoss)}</b><small>Düşük değer daha iyi · doğru sonuca verilen olasılık</small><BarChart3/></article>
+    </div>
+    <section className="surface mp-surface">
+      <div className="mp-section-title"><div><span className="eyebrow">GERÇEK SONUÇLAR</span><h2>Pazar bazında model kalitesi</h2></div><span className="mp-sample">{metrics.count} doğrulanmış grup</span></div>
+      <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Analiz türü</th><th>Örneklem</th><th>Brier</th><th>Log Loss</th></tr></thead><tbody>{metrics.byMarket.map(item => <tr key={item.market}><td>{marketName(item.market)}</td><td>{item.count}</td><td>{fmt(item.brier)}</td><td>{fmt(item.logLoss)}</td></tr>)}</tbody></table></div>
+      {!loading && metrics.count === 0 && <div className="mp-empty"><ShieldCheck size={24}/><b>Henüz doğrulanmış tahmin yok</b><p>Skorzeka tahminleri kaydetmeye başladı. Maçlar tamamlanıp sonuçlar güncellendikçe bu bölüm otomatik dolacak.</p></div>}
+      {metrics.count > 0 && <div className="mp-note"><CheckCircle2 size={15}/> Yalnızca sonuçla eşleşmiş eksiksiz tahmin grupları hesaplandı.</div>}
+    </section>
+    <div className="mp-principles"><div><Activity/><b>Kronolojik test</b><small>Gelecekteki sonuçlar geçmiş tahminlere karıştırılmaz.</small></div><div><Gauge/><b>Olasılık kalibrasyonu</b><small>%70 denilen olayların uzun vadede yaklaşık %70 gerçekleşmesi hedeflenir.</small></div><div><ShieldCheck/><b>Şeffaf örneklem</b><small>Örneklem sayısı artmadan yüksek başarı iddiası gösterilmez.</small></div></div>
+  </div>;
+}
+
+function TargetIcon() {
+  return <Activity/>;
+}
