@@ -3,3 +3,5 @@
 .mc-source-note a{color:#65d9b9;text-decoration:underline}
 
 .mc-match-actions{display:flex;align-items:center;gap:7px}.mc-fav{height:31px;display:inline-flex;align-items:center;gap:5px;padding:0 9px;border:1px solid #354457;border-radius:7px;background:#111d2b;color:#93a6b9;font-size:8px;font-weight:700}.mc-fav.active{border-color:#5b4a5e;background:#302335;color:#e8a5c0}@media(max-width:520px){.mc-match-bottom{align-items:flex-start;flex-direction:column}.mc-match-actions{width:100%}.mc-match-actions button{flex:1}}
+
+.mc-sync-status{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 12px;padding:10px 13px;margin-bottom:12px;border:1px solid #2b4352;border-radius:8px;background:#101d29}.mc-sync-status b{font-size:8px;color:#d7e5ee}.mc-sync-status span{font-size:8px;color:#91a8b8}.mc-sync-status small{grid-column:1/-1;color:#7f98aa;font-size:7px}.mc-sync-status.success{border-color:#31594f}.mc-sync-status.partial{border-color:#78613b}.mc-sync-status.failed{border-color:#69414a}.mc-sync-status.success b{color:#83ddbf}.mc-sync-status.partial b{color:#e8c17c}.mc-sync-status.failed b{color:#f2a0ac}
