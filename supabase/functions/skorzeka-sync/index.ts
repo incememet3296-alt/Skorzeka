@@ -343,28 +343,112 @@ Deno.serve(async (req: Request) => {
     }
     // Date-window responses can overlap when an upstream provider normalizes
     // boundaries. Keep one canonical row per provider match ID before upsert.
-    const uniquePendingMatches = [...new Map(pendingMatches.map(m => [m.external_id, m])).values()];
-    const externalIds = uniquePendingMatches.map(m => m.external_id);
-    const existing = new Set<string>();
-    for (const batch of chunks(externalIds, 150)) {
-      if (!batch.length) continue;
-      const { data, error } = await db.from("matches").select("external_id").in("external_id", batch);
-      if (error) throw new Error("Mevcut maçlar kontrol edilemedi: " + error.message);
-      for (const row of data || []) existing.add(row.external_id);
-    }
-    const matchRows: any[] = uniquePendingMatches.map(m => ({
+    const sourcePriority = (source: string) => ({ openfoot: 1, openligadb: 2, openmatchday: 3, openfootball: 4 } as Record<string,number>)[source] ?? 9;
+    const statusPriority = (status: string) => ({ finished: 6, live: 5, halftime: 5, postponed: 4, cancelled: 4, scheduled: 1 } as Record<string,number>)[status] ?? 0;
+    const matchKey = (row: any) => [
+      row.league_id, new Date(row.kickoff_at).toISOString().slice(0,10),
+      row.home_team_id, row.away_team_id
+    ].join("|");
+    const matchRowsRaw: any[] = pendingMatches.map(m => ({
       external_id: m.external_id, league_id: m.league_id,
       home_team_id: m.home_team_id || teamIdByExternal.get(m.home_external_id),
       away_team_id: m.away_team_id || teamIdByExternal.get(m.away_external_id),
       kickoff_at: m.kickoff_at, status: m.status, home_score: m.home_score, away_score: m.away_score,
       source_payload: m.source_payload
-    })).filter(m => m.home_team_id && m.away_team_id);
-    for (const batch of chunks(matchRows, 100)) {
-      const { data, error } = await db.from("matches").upsert(batch, { onConflict: "external_id" }).select("id,external_id,status,home_score,away_score");
-      if (error) throw new Error("Maçlar kaydedilemedi: " + error.message);
-      for (const row of data || []) {
-        if (existing.has(row.external_id)) updated++; else inserted++;
+    })).filter(m => m.home_team_id && m.away_team_id && m.home_team_id !== m.away_team_id);
+
+    // Collapse duplicate provider fixtures in this sync before writing.
+    const pendingByKey = new Map<string, any>();
+    for (const row of matchRowsRaw) {
+      const key = matchKey(row), previous = pendingByKey.get(key);
+      if (!previous) { pendingByKey.set(key, row); continue; }
+      const rowPriority = sourcePriority(row.source_payload?.source);
+      const previousPriority = sourcePriority(previous.source_payload?.source);
+      const winner = rowPriority <= previousPriority ? row : previous;
+      const other = winner === row ? previous : row;
+      const providerIds = {
+        ...(other.source_payload?.provider_ids || {}),
+        ...(winner.source_payload?.provider_ids || {})
+      };
+      if (other.source_payload?.source) providerIds[other.source_payload.source] = other.external_id;
+      if (winner.source_payload?.source) providerIds[winner.source_payload.source] = winner.external_id;
+      winner.home_score = winner.home_score ?? other.home_score;
+      winner.away_score = winner.away_score ?? other.away_score;
+      if (statusPriority(other.status) > statusPriority(winner.status)) winner.status = other.status;
+      winner.source_payload = {
+        ...winner.source_payload, provider_ids: providerIds,
+        provider_sources: Object.keys(providerIds)
+      };
+      pendingByKey.set(key, winner);
+    }
+    const matchRows = [...pendingByKey.values()];
+
+    // Find already stored fixtures by league/date/teams, not provider-specific IDs.
+    const existingByKey = new Map<string, any>();
+    const byLeague = new Map<string, any[]>();
+    for (const row of matchRows) {
+      if (!byLeague.has(row.league_id)) byLeague.set(row.league_id, []);
+      byLeague.get(row.league_id)!.push(row);
+    }
+    for (const [leagueId, rows] of byLeague) {
+      const times = rows.map(row => new Date(row.kickoff_at).getTime());
+      const startDate = new Date(Math.min(...times) - 86400000).toISOString();
+      const endDate = new Date(Math.max(...times) + 86400000).toISOString();
+      const { data, error } = await db.from("matches")
+        .select("id,external_id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,source_payload")
+        .eq("league_id", leagueId).gte("kickoff_at", startDate).lte("kickoff_at", endDate).range(0,9999);
+      if (error) throw new Error("Mevcut fikstür anahtarları okunamadı: " + error.message);
+      for (const existingRow of data || []) existingByKey.set(matchKey(existingRow), existingRow);
+    }
+
+    const updateRows: any[] = [], insertRows: any[] = [];
+    for (const row of matchRows) {
+      const existingRow = existingByKey.get(matchKey(row));
+      if (!existingRow) {
+        const source = row.source_payload?.source;
+        const providerIds = { ...(row.source_payload?.provider_ids || {}) };
+        if (source) providerIds[source] = row.external_id;
+        row.source_payload = { ...row.source_payload, provider_ids: providerIds, provider_sources: Object.keys(providerIds) };
+        insertRows.push(row);
+        continue;
       }
+      const rowPriority = sourcePriority(row.source_payload?.source);
+      const existingPriority = sourcePriority(existingRow.source_payload?.source);
+      const rowWins = rowPriority <= existingPriority;
+      const providerIds = {
+        ...(existingRow.source_payload?.provider_ids || {}),
+        ...(row.source_payload?.provider_ids || {})
+      };
+      if (existingRow.source_payload?.source) providerIds[existingRow.source_payload.source] = existingRow.external_id;
+      if (row.source_payload?.source) providerIds[row.source_payload.source] = row.external_id;
+      const preferred = rowWins ? row : existingRow;
+      const scorePreferred = rowWins && (row.home_score !== null || row.away_score !== null) ? row : existingRow;
+      updateRows.push({
+        id: existingRow.id,
+        external_id: rowPriority < existingPriority ? row.external_id : existingRow.external_id,
+        league_id: row.league_id,
+        home_team_id: row.home_team_id,
+        away_team_id: row.away_team_id,
+        kickoff_at: preferred.kickoff_at,
+        status: statusPriority(row.status) > statusPriority(existingRow.status) ? row.status : existingRow.status,
+        home_score: scorePreferred.home_score ?? row.home_score ?? existingRow.home_score,
+        away_score: scorePreferred.away_score ?? row.away_score ?? existingRow.away_score,
+        source_payload: {
+          ...(preferred.source_payload || {}),
+          provider_ids: providerIds,
+          provider_sources: Object.keys(providerIds)
+        }
+      });
+    }
+    for (const batch of chunks(updateRows, 100)) {
+      const { error } = await db.from("matches").upsert(batch, { onConflict: "id" });
+      if (error) throw new Error("Mevcut maçlar güncellenemedi: " + error.message);
+      updated += batch.length;
+    }
+    for (const batch of chunks(insertRows, 100)) {
+      const { data, error } = await db.from("matches").upsert(batch, { onConflict: "external_id" }).select("id");
+      if (error) throw new Error("Yeni maçlar kaydedilemedi: " + error.message);
+      inserted += data?.length || 0;
     }
     // Import only supplied statistics; blank source fields remain null, never zero.
     let statisticsRowsUpserted = 0;
