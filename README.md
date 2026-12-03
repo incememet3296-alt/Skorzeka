@@ -58,6 +58,7 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 - **Elo:** Tamamlanmış maçlar kronolojik sırayla işlenerek genel takım gücü hesaplanır.
 - **Tek skor dağılımı:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları aynı Poisson + Dixon–Coles skor matrisinden çıkarılır.
 - **Model gol tahmini:** Gösterilen gol beklentisi takım geçmişi ve lig ortalamalarından türetilir; sağlayıcı xG verisi değildir.
+- **Maç bağlamı:** Dinlenme günleri, son 14/30 gündeki maç yoğunluğu ve son beş karşılaşmanın ikili rekabet özeti raporlanır. Bu bağlam verileri yeterli geriye dönük test yapılana kadar olasılıklara ağırlık olarak eklenmez.
 - **Veri yeterliliği:** İki takımın da en az dört tamamlanmış geçmiş maçı yoksa tahmin üretilmez.
 - **Model değerlendirmesi:** Gerçek tahmin arşivi ve ayrı kronolojik geriye dönük test üzerinden doğruluk, Brier, Log Loss ve kalibrasyon ölçülür.
 
