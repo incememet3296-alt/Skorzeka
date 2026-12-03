@@ -225,15 +225,15 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
           </div>
           {report && <div className={"mc-report " + (report.error ? "failed" : "")}>
             {report.error ? <><AlertCircle size={15}/><span>{report.error}</span></> : <>
-              <div className="mc-report-title"><BarChart3 size={15}/><b>Skorzeka olasılık raporu</b><span>Veri güveni: %{report.confidence}</span></div>
+              <div className="mc-report-title"><BarChart3 size={15}/><b>Skorzeka olasılık raporu</b><span>Veri kapsamı: %{report.metrics.data_coverage ?? report.confidence}</span></div>
               <div className="mc-probs">
                 <div><small>1 · {match.home?.name}</small><b>%{report.probabilities.home_win}</b></div>
                 <div><small>X · Beraberlik</small><b>%{report.probabilities.draw}</b></div>
                 <div><small>2 · {match.away?.name}</small><b>%{report.probabilities.away_win}</b></div>
               </div>
-              <div className="mc-report-extra"><span>2,5 Üst <b>%{report.probabilities.over_2_5}</b></span><span>Karşılıklı gol <b>%{report.probabilities.btts_yes}</b></span><span>Gol beklentisi <b>{report.metrics.expected_goals.home} - {report.metrics.expected_goals.away}</b></span></div>
+              <div className="mc-report-extra"><span>2,5 Üst <b>%{report.probabilities.over_2_5}</b></span><span>Karşılıklı gol <b>%{report.probabilities.btts_yes}</b></span><span>Model gol tahmini <b>{report.metrics.expected_goals.home} - {report.metrics.expected_goals.away}</b></span></div>
               <div className="mc-top-scores">En olası skorlar: {(report.metrics.top_scores || []).slice(0,3).map(s => s.score + " (%" + s.probability + ")").join(" · ")}</div>
-              <small className="mc-model-note">Poisson + Dixon-Coles + Elo. Olasılıklar tahmindir, kesin sonuç değildir.</small>
+              <small className="mc-model-note">Poisson + Dixon–Coles + genel Elo. Gol tahmini sağlayıcı xG verisi değildir; tüm olasılıklar aynı skor dağılımından hesaplanır.</small>
             </>}
           </div>}
         </article>;
