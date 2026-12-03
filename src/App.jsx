@@ -4,7 +4,7 @@ import {
   ChevronRight, CircleHelp, Clock3, Database, Filter, Gauge, Goal,
   Home, Menu, Search, Settings2, ShieldCheck, Sparkles, Target,
   TrendingUp, Trophy, X, Radio, ClipboardCheck, BrainCircuit, HeartPulse,
-  CloudSun, Users, ChartNoAxesCombined, CircleDot, Timer, RefreshCw
+  CloudSun, Users, CircleDot, Timer, RefreshCw
 } from "lucide-react";
 
 const demoMatches = [
@@ -96,7 +96,7 @@ export default function App() {
             <article className="panel mini-panel"><span className="mini-icon"><Goal/></span><h3>Gol ve xG</h3><p>xG, xGA, şut kalitesi, gol beklentisi ve Poisson skor dağılımı.</p></article>
             <article className="panel mini-panel"><span className="mini-icon"><Users/></span><h3>Kadro ve taktik</h3><p>Sakatlık, ceza, muhtemel 11, diziliş, oyuncu eşleşmeleri ve yorgunluk.</p></article>
             <article className="panel mini-panel"><span className="mini-icon"><CloudSun/></span><h3>Maç koşulları</h3><p>Dinlenme süresi, seyahat, hava, saha ve fikstür yoğunluğu.</p></article>
-            <article className="panel mini-panel"><span className="mini-icon"><ChartNoAxesCombined/></span><h3>Olasılık pazarı</h3><p>1X2, çifte şans, gol aralıkları, KG, ilk yarı ve takım golü.</p></article>
+            <article className="panel mini-panel"><span className="mini-icon"><BarChart3/></span><h3>Olasılık pazarı</h3><p>1X2, çifte şans, gol aralıkları, KG, ilk yarı ve takım golü.</p></article>
             <article className="panel mini-panel"><span className="mini-icon"><ShieldCheck/></span><h3>Risk ve güven</h3><p>Eksik veri, model belirsizliği, ters eşleşme ve sürpriz riski.</p></article>
           </div>
         </>}
@@ -118,7 +118,7 @@ export default function App() {
         </>}
         {active === "insights" && <>
           <PageIntro eyebrow="İSTATİSTİK MERKEZİ" title="Veriyi" accent="anlamlandır." description="Skorzeka'nın analiz edeceği veri katmanları ve model bileşenleri."/>
-          <div className="analysis-grid"><article className="panel mini-panel"><span className="mini-icon"><Database/></span><h3>Veri kaynakları</h3><p>Fikstür, sonuç, takım, oyuncu, sakatlık, canlı olay ve hava durumu sağlayıcıları.</p></article><article className="panel mini-panel"><span className="mini-icon"><Goal/></span><h3>Gol modelleri</h3><p>Poisson, düşük skor düzeltmesi için Dixon-Coles ve takım gücü için Elo.</p></article><article className="panel mini-panel"><span className="mini-icon"><ChartNoAxesCombined/></span><h3>Makine öğrenmesi</h3><p>Yeterli tarihsel veri oluştuğunda Gradient Boosting ve benzeri modeller.</p></article></div>
+          <div className="analysis-grid"><article className="panel mini-panel"><span className="mini-icon"><Database/></span><h3>Veri kaynakları</h3><p>Fikstür, sonuç, takım, oyuncu, sakatlık, canlı olay ve hava durumu sağlayıcıları.</p></article><article className="panel mini-panel"><span className="mini-icon"><Goal/></span><h3>Gol modelleri</h3><p>Poisson, düşük skor düzeltmesi için Dixon-Coles ve takım gücü için Elo.</p></article><article className="panel mini-panel"><span className="mini-icon"><BarChart3/></span><h3>Makine öğrenmesi</h3><p>Yeterli tarihsel veri oluştuğunda Gradient Boosting ve benzeri modeller.</p></article></div>
           <div className="notice-panel"><b>Veri sağlayıcı seçimi:</b> API-Football, Sportmonks ve football-data.org gibi seçenekler kapsam, maliyet, kullanım koşulu ve canlı veri gecikmesine göre karşılaştırılacak. Anahtarlar uygulama koduna yazılmayacak; sunucu tarafında güvenli tutulacak.</div>
         </>}
         {active === "saved" && <>
