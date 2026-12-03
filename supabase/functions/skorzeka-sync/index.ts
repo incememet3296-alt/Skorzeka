@@ -171,7 +171,6 @@ Deno.serve(async (req: Request) => {
             "openligadb:" + m.matchID, localLeague?.id || null);
         }
       }
-    }
 
     const teams = [...teamRows.values()];
     const teamIdByExternal = new Map<string,string>();
