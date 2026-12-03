@@ -91,6 +91,7 @@ Deno.serve(async (req: Request) => {
   const teamRows = new Map<string, any>();
   const pendingMatches: any[] = [];
   const syncedCompetitions: string[] = [];
+  const windowDiagnostics: any[] = [];
   try {
     const { data: leagues, error: leagueError } = await db.from("leagues").select("id,name,country,season").eq("is_active", true);
     if (leagueError) throw new Error("Lig kayıtları alınamadı: " + leagueError.message);
@@ -138,7 +139,7 @@ Deno.serve(async (req: Request) => {
         let competitionHadData = false;
         const windowResults = await Promise.all(windows.map(async ([dateFrom, dateTo]) => {
           const query = new URLSearchParams({
-            competition: competition.id, season, date_from: dateFrom, date_to: dateTo
+            competition: competition.id, date_from: dateFrom, date_to: dateTo
           });
           try {
             const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
@@ -157,6 +158,13 @@ Deno.serve(async (req: Request) => {
             continue;
           }
           const payload = result.payload || {};
+          windowDiagnostics.push({
+            competition: competition.id, league: localLeague.name,
+            date_from: result.dateFrom, date_to: result.dateTo,
+            count: Array.isArray(payload.data) ? payload.data.length : 0,
+            scope: payload.meta?.scope || null,
+            unavailable: payload.meta?.unavailable || []
+          });
           if (payload.meta?.unavailable?.length) {
             errors.push("OpenFoot " + localLeague.name + ": veri sağlayıcı bu dönemi sunmuyor.");
           }
@@ -251,7 +259,7 @@ Deno.serve(async (req: Request) => {
       finished_at: new Date().toISOString(), status: finalStatus,
       events_seen: seen, events_inserted: inserted, events_updated: updated,
       details: {
-        source, team_count: teams.length, saved_match_count: matchRows.length, errors,
+        source, team_count: teams.length, saved_match_count: matchRows.length, errors, window_diagnostics: windowDiagnostics,
         note: source === "openligadb"
           ? "Anahtarsız ücretsiz topluluk kaynağı; Bundesliga, Premier League, La Liga ve Şampiyonlar Ligi. İddaa bülteninin tamamı değildir."
           : "OpenFoot ücretsiz Starter verileri; yaklaşan Bundesliga, Premier League ve Şampiyonlar Ligi fikstürleri ayrıca OpenLigaDB ile yenilenir."
