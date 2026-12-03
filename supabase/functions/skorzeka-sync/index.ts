@@ -130,75 +130,56 @@ Deno.serve(async (req: Request) => {
         const season = String(startYear) + "/" + String((startYear + 1) % 100).padStart(2, "0");
         // OpenFoot season responses can be capped. Split the season into four
         // non-overlapping date windows so later fixtures are not silently omitted.
-        const windows: Array<[string, string]> = [
-          [startYear + "-08-01", startYear + "-10-31"],
-          [startYear + "-11-01", (startYear + 1) + "-01-31"],
-          [(startYear + 1) + "-02-01", (startYear + 1) + "-04-30"],
-          [(startYear + 1) + "-05-01", (startYear + 1) + "-07-31"]
-        ];
         let competitionHadData = false;
-        const windowResults = await Promise.all(windows.map(async ([dateFrom, dateTo]) => {
-          const query = new URLSearchParams({
-            competition: competition.id, date_from: dateFrom, date_to: dateTo
+        const query = new URLSearchParams({ competition: competition.id, season });
+        const allFixtures: any[] = [];
+        let cursor = "";
+        let lastMeta: any = null;
+        const usedCursors = new Set<string>();
+        for (let page = 0; page < 8; page++) {
+          if (cursor) query.set("cursor", cursor);
+          const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
+            headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }
           });
-          try {
-            const allData: any[] = [];
-            let cursor = "";
-            let lastMeta: any = null;
-            const usedCursors = new Set<string>();
-            for (let page = 0; page < 12; page++) {
-              if (cursor) query.set("cursor", cursor);
-              const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
-                headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }
-              });
-              const payload = await response.json().catch(() => ({}));
-              if (!response.ok) return { dateFrom, dateTo, error: "HTTP " + response.status + ": " + (payload?.error?.message || "") };
-              allData.push(...(Array.isArray(payload.data) ? payload.data : []));
-              lastMeta = payload.meta || lastMeta;
-              const nextCursor = String(payload.meta?.next_cursor || payload.meta?.nextCursor || payload.meta?.pagination?.next_cursor || payload.meta?.pagination?.nextCursor || "");
-              if (!nextCursor || usedCursors.has(nextCursor)) break;
-              usedCursors.add(nextCursor);
-              cursor = nextCursor;
-            }
-            return { dateFrom, dateTo, payload: { data: allData, meta: lastMeta } };
-          } catch (error) {
-            return { dateFrom, dateTo, error: String(error) };
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            errors.push("OpenFoot " + localLeague.name + ": HTTP " + response.status + " " + (payload?.error?.message || ""));
+            break;
           }
-        }));
-        for (const result of windowResults) {
-          if (result.error) {
-            errors.push("OpenFoot " + localLeague.name + " (" + result.dateFrom + "–" + result.dateTo + "): " + result.error);
-            continue;
-          }
-          const payload = result.payload || {};
-          windowDiagnostics.push({
-            competition: competition.id, league: localLeague.name,
-            date_from: result.dateFrom, date_to: result.dateTo,
-            count: Array.isArray(payload.data) ? payload.data.length : 0,
-            first_kickoff: payload.data?.[0]?.kickoffAt || null,
-            last_kickoff: payload.data?.[payload.data.length - 1]?.kickoffAt || null,
-            meta: payload.meta || null,
-            unavailable: payload.meta?.unavailable || []
-          });
-          if (payload.meta?.unavailable?.length) {
-            errors.push("OpenFoot " + localLeague.name + ": veri sağlayıcı bu dönemi sunmuyor.");
-          }
-          for (const m of payload.data || []) {
-            seen++;
-            competitionHadData = true;
-            const home = m.homeTeam || {}, away = m.awayTeam || {};
-            const rawStatus = String(m.status || "scheduled").toLowerCase();
-            const period = String(m.period || m.statusDetail || "").toUpperCase();
-            const status = ["finished", "completed", "ended", "ft"].includes(rawStatus) ? "finished"
-              : rawStatus === "postponed" ? "postponed"
-              : rawStatus === "cancelled" ? "cancelled"
-              : rawStatus === "live" && period === "HT" ? "halftime"
-              : ["live", "in_progress", "in progress"].includes(rawStatus) ? "live"
-              : "scheduled";
-            const hs = Number.isInteger(m.homeScore) ? m.homeScore : Number.isInteger(m.score?.home) ? m.score.home : null;
-            const as = Number.isInteger(m.awayScore) ? m.awayScore : Number.isInteger(m.score?.away) ? m.score.away : null;
-            addFixture(m, "openfoot", localLeague.name, localLeague.country || "", { id:home.id, name:home.name, logo:home.logoUrl }, { id:away.id, name:away.name, logo:away.logoUrl }, m.kickoffAt, status, hs, as, "openfoot:" + m.id, localLeague.id);
-          }
+          allFixtures.push(...(Array.isArray(payload.data) ? payload.data : []));
+          lastMeta = payload.meta || lastMeta;
+          const nextCursor = String(payload.meta?.next_cursor || payload.meta?.nextCursor || payload.meta?.pagination?.next_cursor || payload.meta?.pagination?.nextCursor || "");
+          if (!nextCursor || usedCursors.has(nextCursor)) break;
+          usedCursors.add(nextCursor);
+          cursor = nextCursor;
+        }
+        const payload = { data: allFixtures, meta: lastMeta };
+        windowDiagnostics.push({
+          competition: competition.id, league: localLeague.name,
+          count: allFixtures.length,
+          first_kickoff: allFixtures[0]?.kickoffAt || null,
+          last_kickoff: allFixtures[allFixtures.length - 1]?.kickoffAt || null,
+          meta: lastMeta,
+          pages_requested: usedCursors.size + 1
+        });
+        if (lastMeta?.unavailable?.length) {
+          errors.push("OpenFoot " + localLeague.name + ": veri sağlayıcı bu ligi sunmuyor.");
+        }
+        for (const m of allFixtures) {
+          seen++;
+          competitionHadData = true;
+          const home = m.homeTeam || {}, away = m.awayTeam || {};
+          const rawStatus = String(m.status || "scheduled").toLowerCase();
+          const period = String(m.period || m.statusDetail || "").toUpperCase();
+          const status = ["finished", "completed", "ended", "ft"].includes(rawStatus) ? "finished"
+            : rawStatus === "postponed" ? "postponed"
+            : rawStatus === "cancelled" ? "cancelled"
+            : rawStatus === "live" && period === "HT" ? "halftime"
+            : ["live", "in_progress", "in progress"].includes(rawStatus) ? "live"
+            : "scheduled";
+          const hs = Number.isInteger(m.homeScore) ? m.homeScore : Number.isInteger(m.score?.home) ? m.score.home : null;
+          const as = Number.isInteger(m.awayScore) ? m.awayScore : Number.isInteger(m.score?.away) ? m.score.away : null;
+          addFixture(m, "openfoot", localLeague.name, localLeague.country || "", { id:home.id, name:home.name, logo:home.logoUrl }, { id:away.id, name:away.name, logo:away.logoUrl }, m.kickoffAt, status, hs, as, "openfoot:" + m.id, localLeague.id);
         }
         if (competitionHadData && !syncedCompetitions.includes(localLeague.name)) syncedCompetitions.push(localLeague.name);
       }
