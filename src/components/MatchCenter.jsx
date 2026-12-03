@@ -10,6 +10,7 @@ const sourceTR = source => ({ openligadb: "OpenLigaDB · ücretsiz", openfoot: "
 export default function MatchCenter({ isAdmin, mode = "matches" }) {
   const [matches, setMatches] = useState([]);
   const [favoriteIds, setFavoriteIds] = useState(new Set());
+  const [lastSync, setLastSync] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -42,14 +43,17 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const rows = mode === "saved" ? allRows.filter(m => favoriteList.includes(m.id)) : allRows;
     const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id, m.away_team_id]).filter(Boolean))];
     const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
-    const [teamResult, leagueResult, analysisResult] = await Promise.all([
+    const [teamResult, leagueResult, analysisResult, syncResult] = await Promise.all([
       teamIds.length ? supabase.from("teams").select("id,name,logo_url").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
       leagueIds.length ? supabase.from("leagues").select("id,name,country").in("id", leagueIds) : Promise.resolve({ data: [], error: null }),
-      rows.length ? supabase.from("analysis_runs").select("id,match_id,probabilities,metrics,confidence,summary,created_at").in("match_id", rows.map(m => m.id)).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null })
+      rows.length ? supabase.from("analysis_runs").select("id,match_id,probabilities,metrics,confidence,summary,created_at").in("match_id", rows.map(m => m.id)).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      isAdmin ? supabase.from("data_sync_runs").select("source,status,started_at,finished_at,events_seen,events_inserted,events_updated,error_message").order("started_at", { ascending: false }).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null })
     ]);
     if (teamResult.error) throw teamResult.error;
     if (leagueResult.error) throw leagueResult.error;
     if (analysisResult.error) throw analysisResult.error;
+    if (syncResult.error) throw syncResult.error;
+    setLastSync(syncResult.data || null);
     const teams = new Map((teamResult.data || []).map(t => [t.id, t]));
     const leagues = new Map((leagueResult.data || []).map(l => [l.id, l]));
     const latestReports = {};
@@ -157,6 +161,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
 
     {syncMessage && <div className="mc-notice success"><CheckCircle2 size={17}/><span>{syncMessage}</span></div>}
     {error && <div className="mc-notice error"><AlertCircle size={17}/><span>{error}</span></div>}
+    {isAdmin && lastSync && <div className={"mc-sync-status " + lastSync.status}><b>Son veri güncellemesi</b><span>{new Date(lastSync.finished_at || lastSync.started_at).toLocaleString("tr-TR")} · {lastSync.status === "success" ? "Başarılı" : lastSync.status === "partial" ? "Kısmi" : lastSync.status === "running" ? "Çalışıyor" : "Hata"}</span><small>{lastSync.events_seen || 0} maç kontrol edildi · {lastSync.events_inserted || 0} yeni · {lastSync.events_updated || 0} güncellendi</small></div>}
     {isAdmin && !isSaved && <section className="mc-provider-config">
       <div><b>Daha geniş lig kapsamı</b><small>OpenFoot ücretsiz Starter anahtarını ekleyerek Türkiye Süper Lig ve desteklenen diğer liglerin sezon fikstürlerini yükleyebilirsin. <a href="https://openfootapi.com/pricing" target="_blank" rel="noreferrer">Ücretsiz anahtar al</a></small><small className="mc-key-security">Anahtar, Supabase'in şifreli kasasında saklanır; GitHub'a veya tarayıcı hafızasına yazılmaz.</small></div>
       <div className="mc-provider-controls"><input type="password" autoComplete="off" value={providerKey} onChange={e => setProviderKey(e.target.value)} placeholder="of_live_... ücretsiz API anahtarı"/><button className="mc-secondary" onClick={() => syncFixtures(providerKey)} disabled={syncing || !providerKey.trim()}>{syncing ? "Yükleniyor..." : "Anahtarı kaydet ve yükle"}</button></div>
