@@ -141,3 +141,21 @@ begin
     $job$
   );
 end $$;
+
+
+-- Per-user match watchlists.
+create table if not exists public.user_favorites (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  match_id uuid not null references public.matches(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique(user_id, match_id)
+);
+create index if not exists user_favorites_user_created_idx on public.user_favorites(user_id, created_at desc);
+alter table public.user_favorites enable row level security;
+drop policy if exists "Users read own match favorites" on public.user_favorites;
+create policy "Users read own match favorites" on public.user_favorites for select to authenticated using ((select auth.uid()) = user_id);
+drop policy if exists "Users save own match favorites" on public.user_favorites;
+create policy "Users save own match favorites" on public.user_favorites for insert to authenticated with check ((select auth.uid()) = user_id);
+drop policy if exists "Users remove own match favorites" on public.user_favorites;
+create policy "Users remove own match favorites" on public.user_favorites for delete to authenticated using ((select auth.uid()) = user_id);
