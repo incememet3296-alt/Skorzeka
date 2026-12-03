@@ -5,7 +5,7 @@ import {
   Home, Menu, Search, Settings2, ShieldCheck, Sparkles, Target,
   TrendingUp, Trophy, X, Radio, ClipboardCheck, BrainCircuit, HeartPulse,
   CloudSun, Users, CircleDot, Timer, RefreshCw, Zap, ScanSearch,
-  ChartNoAxesCombined, SlidersHorizontal, CircleCheck, AlertTriangle
+  SlidersHorizontal, CircleCheck, AlertTriangle
 } from "lucide-react";
 
 const nav = [
@@ -17,7 +17,7 @@ const nav = [
     { id: "postmatch", label: "Maç Sonrası", icon: ClipboardCheck }
   ]},
   { section: "İÇGÖRÜ & MODEL", items: [
-    { id: "accuracy", label: "Model Performansı", icon: ChartNoAxesCombined },
+    { id: "accuracy", label: "Model Performansı", icon: BarChart3 },
     { id: "insights", label: "Veri Laboratuvarı", icon: Database },
     { id: "saved", label: "Takip Listem", icon: HeartPulse }
   ]}
