@@ -36,7 +36,7 @@ function updateElo(ratings: Record<string,number>, m:any, homeAdvantage=55) {
   ratings[h]+=change; ratings[a]-=change;
 }
 function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory:any[], elo:Record<string,number>, modelWeight=0.2, minHistory=4) {
-  if(homeHistory.length<4||awayHistory.length<4) return null;
+  if(homeHistory.length<minHistory||awayHistory.length<minHistory) return null;
   let baseline=leagueHistory.slice(-250).reverse();
   if(baseline.length<10) baseline=[...homeHistory.slice(-12),...awayHistory.slice(-12)];
   const leagueHome=avg(baseline.map(m=>Number(m.home_score)));
