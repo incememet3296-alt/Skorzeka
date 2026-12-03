@@ -22,12 +22,7 @@ export default function LiveCenter() {
           .in("status", ["live", "halftime"])
           .order("kickoff_at", { ascending: true })
           .limit(100),
-        supabase.from("data_sync_runs")
-          .select("status,started_at,finished_at,events_seen,events_updated,error_message,details")
-          .eq("source", "openfoot_live")
-          .order("started_at", { ascending: false })
-          .limit(1)
-          .maybeSingle()
+        supabase.rpc("skorzeka_live_status")
       ]);
       if (matchResult.error) throw matchResult.error;
       if (syncResult.error) throw syncResult.error;
