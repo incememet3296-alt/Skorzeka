@@ -7,10 +7,12 @@ Skorzeka, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık ür
 - **Üyelik:** Supabase Auth ile kayıt, giriş ve şifre yenileme.
 - **Yönetim paneli:** Kullanıcı kayıtları, aktif hesaplar ve PWA yükleme ölçümleri.
 - **Maç merkezi:** Supabase veritabanındaki fikstürleri takım, lig ve tarihe göre listeleme.
+- **Takip listem:** Kullanıcılar maçları kişisel listelerine ekleyebilir; kayıtlar hesap bazında korunur.
 - **Otomatik fikstür senkronizasyonu:** Supabase Edge Function, altı saatte bir merkezi veri güncellemesi yapar.
 - **Maç öncesi analiz:** Maç seçilerek sunucu tarafında Poisson, Dixon–Coles ve Elo birleşimiyle olasılık raporu oluşturulur.
 - **Tahmin arşivi:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları saklanır.
 - **Sonuç değerlendirme:** Maç tamamlanıp skor güncellendiğinde bekleyen tahminler otomatik sonuçlandırılır.
+- **Maç sonrası:** Tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır.
 - **Model performansı:** Sonuçlanmış tahminler üzerinden doğruluk, Brier skoru ve Log Loss hesaplanır.
 - **PWA:** Android tarayıcısından ana ekrana kurulabilir.
 
