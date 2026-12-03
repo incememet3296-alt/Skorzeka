@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, AlertCircle, BarChart3, CalendarDays, CheckCircle2, Clock3, RefreshCw, Search, Target, Trophy } from "lucide-react";
+import { Activity, AlertCircle, BarChart3, CalendarDays, CheckCircle2, Clock3, Heart, RefreshCw, Search, Target, Trophy } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import "./match-center.css";
 
@@ -9,6 +9,7 @@ const sourceTR = source => ({ openligadb: "OpenLigaDB · ücretsiz", openfoot: "
 
 export default function MatchCenter({ isAdmin, mode = "matches" }) {
   const [matches, setMatches] = useState([]);
+  const [favoriteIds, setFavoriteIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -30,7 +31,15 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
       .gte("kickoff_at", from.toISOString()).lte("kickoff_at", to.toISOString())
       .order("kickoff_at", { ascending: true }).limit(500);
     if (matchError) throw matchError;
-    const rows = data || [];
+    const allRows = data || [];
+    const { data: userData } = await supabase.auth.getUser();
+    const favoriteResult = userData?.user?.id
+      ? await supabase.from("user_favorites").select("match_id").eq("user_id", userData.user.id)
+      : { data: [], error: null };
+    if (favoriteResult.error) throw favoriteResult.error;
+    const favoriteList = (favoriteResult.data || []).map(row => row.match_id);
+    setFavoriteIds(new Set(favoriteList));
+    const rows = mode === "saved" ? allRows.filter(m => favoriteList.includes(m.id)) : allRows;
     const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id, m.away_team_id]).filter(Boolean))];
     const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
     const [teamResult, leagueResult] = await Promise.all([
@@ -56,6 +65,22 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     loadMatches().catch(e => { if (active) setError(e.message || "Maçlar yüklenemedi."); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  async function toggleFavorite(matchId) {
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData?.user?.id) { setError("Takip listesi için yeniden giriş yapmalısın."); return; }
+    const exists = favoriteIds.has(matchId);
+    const result = exists
+      ? await supabase.from("user_favorites").delete().eq("user_id", userData.user.id).eq("match_id", matchId)
+      : await supabase.from("user_favorites").insert({ user_id: userData.user.id, match_id: matchId });
+    if (result.error) { setError(result.error.message); return; }
+    setFavoriteIds(current => {
+      const next = new Set(current);
+      if (exists) next.delete(matchId); else next.add(matchId);
+      return next;
+    });
+    if (mode === "saved" && exists) await loadMatches();
+  }
 
   async function refresh() {
     setRefreshing(true);
@@ -106,22 +131,23 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
   }), [matches, search, dateFilter]);
 
   const isAnalysis = mode === "prematch";
+  const isSaved = mode === "saved";
   return <div className="match-center">
     <div className="mc-heading">
       <div>
-        <div className="mc-eyebrow">{isAnalysis ? "PRE-MATCH INTELLIGENCE" : "MATCH CENTER / FİKSTÜR"}</div>
-        <h1>{isAnalysis ? <>Maç <em>analizi.</em></> : <>Maç <em>merkezi.</em></>}</h1>
-        <p>{isAnalysis ? "Gerçek fikstürden bir karşılaşma seç. Skorzeka geçmiş performans verileriyle olasılık raporu oluştursun." : "Ücretsiz kaynaklardan alınan fikstürleri incele ve karşılaşmaları analiz et."}</p>
+        <div className="mc-eyebrow">{isAnalysis ? "PRE-MATCH INTELLIGENCE" : isSaved ? "PERSONAL WATCHLIST" : "MATCH CENTER / FİKSTÜR"}</div>
+        <h1>{isAnalysis ? <>Maç <em>analizi.</em></> : isSaved ? <>Takip <em>listem.</em></> : <>Maç <em>merkezi.</em></>}</h1>
+        <p>{isAnalysis ? "Gerçek fikstürden bir karşılaşma seç. Skorzeka geçmiş performans verileriyle olasılık raporu oluştursun." : isSaved ? "Takip ettiğin karşılaşmaları burada görüntüle ve istediğinde analiz et." : "Ücretsiz kaynaklardan alınan fikstürleri incele ve karşılaşmaları analiz et."}</p>
       </div>
       <div className="mc-actions">
         <button className="mc-secondary" onClick={refresh} disabled={refreshing || loading}><RefreshCw size={15}/> Yenile</button>
-        {isAdmin && <button className="mc-primary" onClick={syncFixtures} disabled={syncing}><Activity size={15}/> {syncing ? "Maçlar alınıyor..." : "Ücretsiz maçları yükle"}</button>}
+        {isAdmin && !isSaved && <button className="mc-primary" onClick={syncFixtures} disabled={syncing}><Activity size={15}/> {syncing ? "Maçlar alınıyor..." : "Ücretsiz maçları yükle"}</button>}
       </div>
     </div>
 
     {syncMessage && <div className="mc-notice success"><CheckCircle2 size={17}/><span>{syncMessage}</span></div>}
     {error && <div className="mc-notice error"><AlertCircle size={17}/><span>{error}</span></div>}
-    {isAdmin && <section className="mc-provider-config">
+    {isAdmin && !isSaved && <section className="mc-provider-config">
       <div><b>Daha geniş lig kapsamı</b><small>OpenFoot ücretsiz Starter anahtarını ekleyerek Türkiye Süper Lig ve desteklenen diğer liglerin sezon fikstürlerini yükleyebilirsin. <a href="https://openfootapi.com/pricing" target="_blank" rel="noreferrer">Ücretsiz anahtar al</a></small><small className="mc-key-security">Anahtar, Supabase'in şifreli kasasında saklanır; GitHub'a veya tarayıcı hafızasına yazılmaz.</small></div>
       <div className="mc-provider-controls"><input type="password" autoComplete="off" value={providerKey} onChange={e => setProviderKey(e.target.value)} placeholder="of_live_... ücretsiz API anahtarı"/><button className="mc-secondary" onClick={() => syncFixtures(providerKey)} disabled={syncing || !providerKey.trim()}>{syncing ? "Yükleniyor..." : "Anahtarı kaydet ve yükle"}</button></div>
     </section>}
@@ -152,9 +178,12 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
           </div>
           <div className="mc-match-bottom">
             <small>Kaynak: {sourceTR(match.source)}</small>
-            <button className="mc-analyze" onClick={() => analyze(match)} disabled={busy || match.status === "finished"}>
+            <div className="mc-match-actions">
+              <button className={"mc-fav " + (favoriteIds.has(match.id) ? "active" : "")} onClick={() => toggleFavorite(match.id)}><Heart size={13} fill={favoriteIds.has(match.id) ? "currentColor" : "none"}/>{favoriteIds.has(match.id) ? "Takipte" : "Takip et"}</button>
+              <button className="mc-analyze" onClick={() => analyze(match)} disabled={busy || match.status === "finished"}>
               {busy ? "Hesaplanıyor..." : <><Target size={14}/> Analiz et</>}
-            </button>
+              </button>
+            </div>
           </div>
           {report && <div className={"mc-report " + (report.error ? "failed" : "")}>
             {report.error ? <><AlertCircle size={15}/><span>{report.error}</span></> : <>
