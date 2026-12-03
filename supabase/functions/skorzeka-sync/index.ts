@@ -340,7 +340,16 @@ Deno.serve(async (req: Request) => {
     const parseStat = (value: string) => value === undefined || value === null || value.trim() === "" ? null : Number.isFinite(Number(value)) ? Number(value) : null;
     for (const leagueSource of [
       { key: "TUR_1_super-lig", name: "Süper Lig" },
-      { key: "POR_1_primeira-liga", name: "Primeira Liga" }
+      { key: "POR_1_primeira-liga", name: "Primeira Liga" },
+      { key: "ENG_1_premier-league", name: "Premier League" },
+      { key: "ESP_1_la-liga", name: "La Liga" },
+      { key: "GER_1_bundesliga", name: "Bundesliga" },
+      { key: "ITA_1_serie-a", name: "Serie A" },
+      { key: "FRA_1_ligue-1", name: "Ligue 1" },
+      { key: "NED_1_eredivisie", name: "Eredivisie" },
+      { key: "UEFA_1_champions-league", name: "UEFA Champions League" },
+      { key: "UEFA_1_europa-league", name: "UEFA Europa League" },
+      { key: "UEFA_1_conference-league", name: "UEFA Conference League" }
     ]) {
       const localLeague: any = leagueByName.get(norm(leagueSource.name));
       if (!localLeague?.id) continue;
@@ -401,7 +410,9 @@ Deno.serve(async (req: Request) => {
       events_seen: seen, events_inserted: inserted, events_updated: updated,
       details: {
         source, team_count: teams.length, saved_match_count: matchRows.length, statistics_rows_upserted: statisticsRowsUpserted,
-        supplemental_source: "open-matchday (non-commercial; attribution in README)", errors, window_diagnostics: windowDiagnostics,
+        supplemental_source: "open-matchday (non-commercial; attribution in README)",
+        statistics_competitions: ["Süper Lig","Primeira Liga","Premier League","La Liga","Bundesliga","Serie A","Ligue 1","Eredivisie","UEFA Champions League","UEFA Europa League","UEFA Conference League"],
+        errors, window_diagnostics: windowDiagnostics,
         note: source === "openligadb"
           ? "Anahtarsız ücretsiz topluluk kaynağı; Bundesliga, Premier League, La Liga ve Şampiyonlar Ligi. İddaa bülteninin tamamı değildir."
           : "OpenFoot ücretsiz Starter verileri; yaklaşan Bundesliga, Premier League ve Şampiyonlar Ligi fikstürleri ayrıca OpenLigaDB ile yenilenir."
