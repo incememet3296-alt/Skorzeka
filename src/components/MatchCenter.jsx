@@ -172,6 +172,6 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
         </article>;
       })}</div>
     }
-    <div className="mc-source-note"><Activity size={15}/><span>Maç fikstürü ile analiz verisi farklı kaynaklardan gelebilir. Anahtarsız OpenLigaDB kaynağı tüm iddaa bültenini kapsamaz; daha geniş lig kapsamı için OpenFoot ücretsiz API anahtarı gerekir.</span></div>
+    <div className="mc-source-note"><Activity size={15}/><span>Maç fikstürü ile analiz verisi farklı kaynaklardan gelebilir. Anahtarsız OpenLigaDB kaynağı Bundesliga, Premier League ve Şampiyonlar Ligi verilerini sağlar; iddaa bülteninin tamamı değildir. Kaynak veriler <a href="https://www.openligadb.de/en/terms-of-use" target="_blank" rel="noreferrer">ODbL 1.0 lisansı</a> kapsamındadır. Daha geniş lig kapsamı için OpenFoot ücretsiz API anahtarı eklenebilir.</span></div>
   </div>;
 }
