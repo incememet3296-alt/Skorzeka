@@ -1,60 +1,80 @@
 # Skorzeka
 
-Skorzeka, futbol karşılaşmalarını maç öncesi, canlı ve maç sonrası aşamalarda analiz etmek üzere tasarlanan mobil uyumlu futbol analiz platformudur.
+Skorzeka, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık üretmek ve maç sonuçları geldikçe tahmin kalitesini ölçmek için geliştirilen mobil uyumlu futbol analiz platformudur.
 
-## Ürün mimarisi
+## Çalışan özellikler
 
-- **Maç Merkezi:** Lig, tarih ve takım bazında fikstür keşfi.
-- **Maç Öncesi Analiz:** Form, iç saha/deplasman, rakip gücü, xG/xGA, kadro, taktik, dinlenme, seyahat ve hava koşulları.
-- **Canlı Takip:** Skor, dakika, olay akışı, şut, xG, baskı, korner, kart ve dinamik olasılıklar.
-- **Maç Sonrası:** Tahmin-gerçekleşen karşılaştırması, hata analizi ve model değerlendirmesi.
-- **Model Performansı:** Brier Score, Log Loss, MAE, kalibrasyon ve kronolojik testler.
-- **Veri Laboratuvarı:** Sağlayıcı, veri kalitesi ve model metodolojisi.
+- **Üyelik:** Supabase Auth ile kayıt, giriş ve şifre yenileme.
+- **Yönetim paneli:** Kullanıcı kayıtları, aktif hesaplar ve PWA yükleme ölçümleri.
+- **Maç merkezi:** Supabase veritabanındaki fikstürleri takım, lig ve tarihe göre listeleme.
+- **Otomatik fikstür senkronizasyonu:** Supabase Edge Function, altı saatte bir merkezi veri güncellemesi yapar.
+- **Maç öncesi analiz:** Maç seçilerek sunucu tarafında Poisson, Dixon–Coles ve Elo birleşimiyle olasılık raporu oluşturulur.
+- **Tahmin arşivi:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları saklanır.
+- **Sonuç değerlendirme:** Maç tamamlanıp skor güncellendiğinde bekleyen tahminler otomatik sonuçlandırılır.
+- **Model performansı:** Sonuçlanmış tahminler üzerinden doğruluk, Brier skoru ve Log Loss hesaplanır.
+- **PWA:** Android tarayıcısından ana ekrana kurulabilir.
 
-## Analiz motoru hedefi
+## Veri kaynakları ve kapsam
 
-1. Takım güç puanlaması için Elo.
-2. Gol dağılımı için Poisson.
-3. Düşük skorlu karşılaşma düzeltmesi için Dixon-Coles.
-4. Yeterli tarihsel veri ve zaman bazlı doğrulama sonrasında Gradient Boosting gibi makine öğrenmesi yöntemleri.
-5. Olasılık kalibrasyonu ve maç bazlı tahmin arşivi.
+### Anahtarsız ücretsiz kaynak
 
-Korner ve kart gibi pazarlar, ilgili olay verileri ve ayrı modeller olmadan tahmin edilmeyecektir.
+OpenLigaDB, API anahtarı veya üyelik gerektirmeden maç verisi sağlar. Şu an Skorzeka senkronizasyonu şu ligleri kullanır:
 
-## Veri ve güven ilkeleri
+- Bundesliga
+- Premier League
+- UEFA Champions League
 
-- Demo arayüz öğeleri gerçek fikstür veya istatistik gibi sunulmaz.
-- Veri kaynağı bağlanmadan gerçek tahmin veya başarı oranı üretilmez.
-- Kaynak, veri zamanı ve eksik alanlar izlenir.
-- API anahtarları tarayıcıya gönderilmez; sunucu tarafında tutulur.
-- Canlı tahmin yalnızca o ana kadar bilinen verileri kullanır.
-- Testler kronolojik yapılır; gelecek bilgisi geçmiş tahminlere sızdırılmaz.
-- Tahminler olasılıksaldır; kesin sonuç veya kazanç garantisi değildir.
+OpenLigaDB verisi topluluk tarafından güncellenir; eksik veya gecikmeli sonuçlar olabilir. Veriler ODbL 1.0 lisansına tabidir. Kaynak: https://www.openligadb.de/ ve https://api.openligadb.de/
+
+### Daha geniş lig kapsamı
+
+Yönetici, Maç Merkezi'ndeki güvenli sağlayıcı alanına OpenFoot API ücretsiz Starter anahtarını ekleyebilir. Anahtar Supabase Vault'ta şifreli saklanır; tarayıcı depolamasına veya GitHub'a yazılmaz.
+
+OpenFoot Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Desteklenen ligler katalogdan otomatik eşleştirilir. Türkiye Süper Lig kapsamı için bu anahtar gerekir.
+
+- Dokümantasyon: https://openfootapi.com/docs
+- Ücretsiz plan: https://openfootapi.com/pricing
+- Kapsam: https://openfootapi.com/coverage
+
+**Önemli sınırlar:** İddaa'nın herkese açık, resmî bir maç listesi API'si doğrulanmadı. Bu nedenle Skorzeka iddaa bülteninin tamamını aldığını iddia etmez. OpenFoot ücretsiz Starter planı da xG, doğrulanmış kadro ve canlı olay verilerini içermez. Bu alanlar için ilgili sağlayıcının ayrıca desteklemesi gerekir.
+
+## Analiz motoru
+
+- **Poisson:** Gol sayısı ve skor olasılık dağılımı.
+- **Dixon–Coles:** Düşük skorlu maçlarda bağımlılık düzeltmesi.
+- **Elo:** Rakip gücü ve saha avantajına dayalı takım seviyesi.
+- **Birleşik tahmin:** Gol modelinin 1X2 olasılıkları Elo gücüyle harmanlanır.
+- **Veri yeterliliği:** İki takımın da en az dört tamamlanmış geçmiş maçı yoksa tahmin üretilmez.
+- **Model değerlendirmesi:** Yalnızca sonuçlanmış tahminler ölçülür; bekleyen tahminler başarı hesabına katılmaz.
+
+Bu olasılıklar istatistiksel tahmindir; kesin sonuç veya kazanç garantisi değildir. Model kalitesi yeterli örneklem oluşmadan yüksek gösterilmez.
+
+## Sunucu fonksiyonları
+
+- \`skorzeka-sync\`: Yetkili yönetici veya güvenli zamanlayıcı tarafından çalıştırılır; takımları ve maçları toplu olarak günceller.
+- \`skorzeka-analyze\`: Oturum açmış kullanıcı için seçilen maçı analiz eder ve tahminleri kaydeder.
+
+Kaynak kodları \`supabase/functions/\` altında, veritabanı değişiklikleri \`supabase/migrations/\` altında tutulur.
 
 ## Teknoloji
 
 - React 18 + Vite
-- Lucide React
-- Supabase (veritabanı ve kullanıcı katmanı için planlandı)
-- Futbol veri sağlayıcısı entegrasyonu (seçim aşamasında)
+- Supabase Auth, PostgreSQL, RLS, Vault ve Edge Functions
+- Vercel dağıtımı
+- PWA / Service Worker
 
 ## Geliştirme
 
-```bash
+\`\`\`bash
 npm install
 npm run dev
 npm run build
-```
+\`\`\`
 
-## Yol haritası
+## Veri güvenliği
 
-- [x] Mobil uyumlu analiz çalışma alanı
-- [x] Maç öncesi / canlı / maç sonrası ürün akışı
-- [x] Veri şeffaflığı ve model metodolojisi
-- [ ] Supabase şeması, güvenlik politikaları ve kullanıcı kayıtları
-- [ ] Futbol veri sağlayıcısı karşılaştırması ve entegrasyonu
-- [ ] Gerçek fikstür, takım, oyuncu, sonuç ve canlı olay verileri
-- [ ] Poisson, Dixon-Coles ve Elo hesaplama servisi
-- [ ] Tahmin arşivi ve maç sonrası değerlendirme
-- [ ] Kalibrasyon ve kronolojik model doğrulaması
-- [ ] PWA / Android paketleme
+- Sağlayıcı anahtarları tarayıcı koduna gömülmez.
+- Veri senkronizasyonu merkezi sunucu tarafında yapılır.
+- Fikstürler harici maç kimliği üzerinden tekrar eklenmeyecek şekilde upsert edilir.
+- RLS kullanıcı verilerini ve yönetici işlemlerini sınırlar.
+- Canlı analiz yalnızca o ana kadar elde edilmiş verileri kullanmalıdır.
