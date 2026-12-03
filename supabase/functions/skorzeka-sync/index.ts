@@ -132,10 +132,14 @@ Deno.serve(async (req: Request) => {
       if (!home?.name || !away?.name || !kickoff || !externalId) return;
       const homeExt = provider + ":team:" + String(home.id || norm(home.name));
       const awayExt = provider + ":team:" + String(away.id || norm(away.name));
-      if (!teamRows.has(homeExt)) teamRows.set(homeExt, { external_id: homeExt, name: home.name, country: home.country || country || null, logo_url: home.logo || null });
-      if (!teamRows.has(awayExt)) teamRows.set(awayExt, { external_id: awayExt, name: away.name, country: away.country || country || null, logo_url: away.logo || null });
+      const homeCanonicalId = teamIdByName.get(norm(home.name)) || null;
+      const awayCanonicalId = teamIdByName.get(norm(away.name)) || null;
+      if (!homeCanonicalId && !teamRows.has(homeExt)) teamRows.set(homeExt, { external_id: homeExt, name: home.name, country: home.country || country || null, logo_url: home.logo || null });
+      if (!awayCanonicalId && !teamRows.has(awayExt)) teamRows.set(awayExt, { external_id: awayExt, name: away.name, country: away.country || country || null, logo_url: away.logo || null });
       pendingMatches.push({
-        external_id: externalId, league_id: leagueId, home_external_id: homeExt, away_external_id: awayExt,
+        external_id: externalId, league_id: leagueId,
+        home_team_id: homeCanonicalId, away_team_id: awayCanonicalId,
+        home_external_id: homeExt, away_external_id: awayExt,
         kickoff_at: kickoff, status, home_score: hs, away_score: as,
         source_payload: { source: provider, competition: leagueName, raw: item, synced_at: new Date().toISOString() }
       });
