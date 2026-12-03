@@ -217,7 +217,7 @@ Deno.serve(async (req: Request) => {
   const matrix: number[][] = [];
   let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0;
   const maxGoals = 12;
-  const teamModelWeight = 1.0;
+  const teamModelWeight = 0.2;
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
     let p = poisson(homeLambda, hg) * poisson(awayLambda, ag);
     const rho = -0.06;
@@ -262,7 +262,7 @@ Deno.serve(async (req: Request) => {
   const confidence = dataCoverage; // Kept for older clients; this is coverage, not calibrated confidence.
   const summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
   const metrics = {
-    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorzeka gol modeli; sağlayıcı xG verisi değildir." },
+    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorzeka gol modeli; %20 takım modeli + %80 lig baz çizgisi. Sağlayıcı xG verisi değildir." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     fixture_load: { home: homeFixtureLoad, away: awayFixtureLoad, note: "Dinlenme ve maç yoğunluğu yalnızca kayıtlı geçmiş maçlardan hesaplanır; seyahat mesafesi ve antrenman yükü dahil değildir. Bu bağlam verileri henüz olasılık ağırlığına eklenmez." },
     head_to_head: h2h,
@@ -277,7 +277,7 @@ Deno.serve(async (req: Request) => {
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
-    model_note: "Poisson + Dixon–Coles + kronolojik genel Elo. Tüm olasılıklar aynı skor dağılımından hesaplanır; sağlayıcı xG verisi değildir ve tahminler kesin sonuç değildir."
+    model_note: "Poisson + Dixon–Coles + kronolojik genel Elo. Tek skor dağılımı %20 takım modeli ve %80 lig baz çizgisini birleştirir; sağlayıcı xG verisi değildir ve tahminler kesin sonuç değildir."
   };
   const { data: run, error: runError } = await db.from("analysis_runs").insert({
     match_id: match.id, model_name: "Skorzeka Poisson-DC-Elo v1", analysis_type: "pre_match",
