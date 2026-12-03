@@ -116,6 +116,30 @@ Deno.serve(async (req: Request) => {
   const leagueAway = avg(baselineRows.map(m => Number(m.away_score)));
   const homeVenueHistory = homeHistory.filter(m => m.home_team_id === match.home_team_id);
   const awayVenueHistory = awayHistory.filter(m => m.away_team_id === match.away_team_id);
+  const historyMatchIds = [...new Set([...homeHistory, ...awayHistory].map(m => m.id))];
+  const { data: statsRows, error: statsError } = await db.from("match_statistics")
+    .select("match_id,team_id,stats").in("match_id", historyMatchIds)
+    .in("team_id", [match.home_team_id, match.away_team_id]);
+  if (statsError) return json({ error: "Takım istatistikleri alınamadı: " + statsError.message }, 500);
+  const summarizeStats = (teamId: string) => {
+    const rows = (statsRows || []).filter((row: any) => row.team_id === teamId);
+    const average = (key: string) => {
+      const values = rows.map((row: any) => Number(row.stats?.[key])).filter((value: number) => Number.isFinite(value));
+      return values.length ? Number((values.reduce((sum: number, value: number) => sum + value, 0) / values.length).toFixed(1)) : null;
+    };
+    return {
+      matches_with_statistics: rows.length,
+      shots: average("shots"),
+      shots_on_target: average("shots_on_target"),
+      corners: average("corners"),
+      fouls: average("fouls"),
+      yellow_cards: average("yellow_cards"),
+      red_cards: average("red_cards"),
+      source: rows.length ? "Open-Matchday / mevcut ücretsiz maç istatistikleri" : null
+    };
+  };
+  const homeMatchStats = summarizeStats(match.home_team_id);
+  const awayMatchStats = summarizeStats(match.away_team_id);
   const useHomeVenue = homeVenueHistory.length >= 3;
   const useAwayVenue = awayVenueHistory.length >= 3;
   const h = weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id);
@@ -192,6 +216,7 @@ Deno.serve(async (req: Request) => {
   const metrics = {
     expected_goals: { home: Number(lambdaHome.toFixed(2)), away: Number(lambdaAway.toFixed(2)), source: "Skorzeka gol modeli; sağlayıcı xG verisi değildir." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
+    match_statistics: { home: homeMatchStats, away: awayMatchStats, note: "İstatistik kapsamı lige ve maç kaynağına göre değişir; eksik alanlar sıfır kabul edilmez ve henüz gol modeline ağırlık olarak eklenmez." },
     elo: { home: Math.round(eloHome), away: Math.round(eloAway), home_advantage: 55, matches_processed: eloRows.length },
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
