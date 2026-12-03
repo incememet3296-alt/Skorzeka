@@ -7,7 +7,7 @@ const cors = {
   "Content-Type": "application/json"
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
-const norm = (s: string) => (s || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (s: string) => (s || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const teamAliases: Record<string,string> = {
   "man city":"manchester city","man utd":"manchester united","manchester utd":"manchester united",
   "newcastle united":"newcastle","tottenham hotspur":"tottenham","spurs":"tottenham",
@@ -19,13 +19,13 @@ const teamAliases: Record<string,string> = {
   "bayer 04 leverkusen":"bayer leverkusen","bayern munchen":"bayern munich",
   "fc bayern munchen":"bayern munich","fc porto":"porto","fc barcelona":"barcelona",
   "villarreal cf":"villarreal","bologna fc 1909":"bologna",
-  "olympique lyonnais":"lyon","olympique de marseille":"marseille",
-  "as monaco":"monaco","stade rennais":"rennes","losc lille":"lille",
+  "olympique lyonnais":"lyon","olympique marseille":"marseille",
+  "as monaco":"monaco","stade rennais":"rennes","stade rennais 1901":"rennes","losc lille":"lille",
   "rc lens":"lens","sc freiburg":"freiburg","vfb stuttgart":"stuttgart",
   "hamburger sv":"hamburg"
 };
 const teamKey = (name: string) => {
-  const base = norm(name).replace(/\\b(fc|cf|afc|cfc|sc|ac|as|ss|ssc|calcio|club|de|del|the|futbol|football)\\b/g, " ").replace(/\\s+/g, " ").trim();
+  const base = norm(name).replace(/\b(fc|cf|afc|cfc|sc|ac|as|ss|ssc|calcio|club|de|del|the|futbol|football)\b/g, " ").replace(/\s+/g, " ").trim();
   return teamAliases[base] || base;
 };
 const openFootLeague: Record<string,string> = {
