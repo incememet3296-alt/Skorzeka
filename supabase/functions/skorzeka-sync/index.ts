@@ -21,7 +21,6 @@ const openFootLeague: Record<string,string> = {
 const openLiga = [
   { shortcut: "bl1", name: "Bundesliga", country: "Almanya" },
   { shortcut: "pl", name: "Premier League", country: "İngiltere" },
-  { shortcut: "la1", name: "La Liga", country: "İspanya" },
   { shortcut: "ucl", name: "UEFA Champions League", country: "Avrupa" }
 ];
 const chunks = <T>(items: T[], size: number) => {
@@ -75,13 +74,23 @@ Deno.serve(async (req: Request) => {
     if (data.user.app_metadata?.role !== "admin") return json({ error: "Bu işlem yalnızca yöneticilere açıktır." }, 403);
   }
 
-  const source = Deno.env.get("OPENFOOT_API_KEY") ? "openfoot" : "openligadb";
+  let requestBody: any = {};
+  try { requestBody = await req.json(); } catch {}
+  if (requestBody.openfoot_api_key) {
+    const { data: stored, error: storeError } = await db.rpc("skorzeka_set_openfoot_key", { p_key: String(requestBody.openfoot_api_key).trim() });
+    if (storeError || stored !== true) return json({ error: "OpenFoot anahtarı güvenli kasaya kaydedilemedi: " + (storeError?.message || "unknown") }, 400);
+  }
+  const { data: savedKey, error: keyError } = await db.rpc("skorzeka_get_openfoot_key");
+  if (keyError) return json({ error: "Veri sağlayıcı ayarı okunamadı." }, 500);
+  const openFootKey = typeof savedKey === "string" && savedKey.length ? savedKey : null;
+  const source = openFootKey ? "openfoot" : "openligadb";
   const { data: syncRow, error: logError } = await db.from("data_sync_runs").insert({ source, status: "running" }).select("id").single();
   if (logError || !syncRow) return json({ error: "Senkronizasyon kaydı açılamadı: " + (logError?.message || "unknown") }, 500);
   let seen = 0, inserted = 0, updated = 0;
   const errors: string[] = [];
   const teamRows = new Map<string, any>();
   const pendingMatches: any[] = [];
+  const syncedCompetitions: string[] = [];
   try {
     const { data: leagues, error: leagueError } = await db.from("leagues").select("id,name,country,season").eq("is_active", true);
     if (leagueError) throw new Error("Lig kayıtları alınamadı: " + leagueError.message);
@@ -100,31 +109,42 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const openFootKey = Deno.env.get("OPENFOOT_API_KEY");
     if (openFootKey) {
-      const today = new Date();
-      for (let offset = -2; offset <= 10; offset++) {
-        const day = new Date(today);
-        day.setUTCDate(today.getUTCDate() + offset);
-        const date = day.toISOString().slice(0,10);
-        const response = await fetch("https://openfootapi.com/v1/matches?date=" + date, { headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey } });
+      const catalogResponse = await fetch("https://openfootapi.com/v1/competitions", { headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey } });
+      if (!catalogResponse.ok) throw new Error("OpenFoot lig kataloğu alınamadı: HTTP " + catalogResponse.status);
+      const catalogPayload = await catalogResponse.json();
+      const catalog = catalogPayload.data || [];
+      const aliases: Record<string,string[]> = {
+        "super lig": ["turkish super lig", "turkiye super lig"],
+        "uefa champions league": ["champions league"],
+        "uefa europa league": ["europa league"],
+        "uefa conference league": ["conference league"]
+      };
+      for (const localLeague of leagues || []) {
+        const localName = norm(localLeague.name);
+        const possible = [localName, ...(aliases[localName] || [])];
+        const competition = catalog.find((c: any) => possible.some(alias => norm(c.name || "").includes(alias) || alias.includes(norm(c.name || ""))));
+        if (!competition?.id) continue;
+        const startYear = Number(localLeague.season || 2026);
+        const season = String(startYear) + "/" + String((startYear + 1) % 100).padStart(2, "0");
+        const response = await fetch("https://openfootapi.com/v1/matches?competition=" + encodeURIComponent(competition.id) + "&season=" + encodeURIComponent(season), { headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey } });
         if (!response.ok) {
-          errors.push("OpenFoot " + date + ": HTTP " + response.status);
+          errors.push("OpenFoot " + localLeague.name + ": HTTP " + response.status);
           continue;
         }
         const payload = await response.json();
+        syncedCompetitions.push(localLeague.name);
         for (const m of payload.data || []) {
           seen++;
-          const leagueName = openFootLeague[m.competitionId] || m.competition?.name || "";
-          const localLeague = leagueByName.get(norm(leagueName));
           const home = m.homeTeam || {}, away = m.awayTeam || {};
           const rawStatus = String(m.status || "scheduled").toLowerCase();
           const status = rawStatus === "finished" ? "finished" : rawStatus === "postponed" ? "postponed" : rawStatus === "cancelled" ? "cancelled" : rawStatus === "live" ? "live" : "scheduled";
           const hs = Number.isInteger(m.homeScore) ? m.homeScore : Number.isInteger(m.score?.home) ? m.score.home : null;
           const as = Number.isInteger(m.awayScore) ? m.awayScore : Number.isInteger(m.score?.away) ? m.score.away : null;
-          addFixture(m, "openfoot", leagueName, localLeague?.country || "", { id:home.id, name:home.name, logo:home.logoUrl }, { id:away.id, name:away.name, logo:away.logoUrl }, m.kickoffAt, status, hs, as, "openfoot:" + m.id, localLeague?.id || null);
+          addFixture(m, "openfoot", localLeague.name, localLeague.country || "", { id:home.id, name:home.name, logo:home.logoUrl }, { id:away.id, name:away.name, logo:away.logoUrl }, m.kickoffAt, status, hs, as, "openfoot:" + m.id, localLeague.id);
         }
       }
+      if (!syncedCompetitions.length) errors.push("OpenFoot anahtarı geçerli ancak etkin liglerle eşleşen müsabaka bulunamadı.");
     } else {
       for (const leagueSource of openLiga) {
         const response = await fetch("https://api.openligadb.de/getmatchdata/" + leagueSource.shortcut + "/2026", { headers: { "Accept": "application/json" } });
@@ -202,11 +222,11 @@ Deno.serve(async (req: Request) => {
     return json({
       ok: true, source, status: finalStatus, matches_seen: seen, inserted, updated, teams: teams.length,
       errors,
-      coverage: source === "openligadb" ? ["Bundesliga","Premier League","La Liga","UEFA Champions League"] : ["OpenFoot API katalog kapsamı; eşleşen ligler"],
+      coverage: source === "openligadb" ? ["Bundesliga","Premier League","UEFA Champions League"] : syncedCompetitions,
       requires_openfoot_key_for_broader_coverage: source === "openligadb",
       message: source === "openligadb"
-        ? "Ücretsiz fikstürler yüklendi. Bu kaynak İddaa bültenindeki tüm maçları kapsamaz; Türkiye Süper Lig ve daha geniş lig kapsamı için OpenFoot ücretsiz API anahtarı gerekir."
-        : "OpenFoot fikstürleri senkronize edildi."
+        ? "Ücretsiz ve anahtarsız fikstürler yüklendi. Daha geniş lig kapsamı için OpenFoot ücretsiz Starter anahtarını yönetici alanına ekleyebilirsin."
+        : "OpenFoot sezon fikstürleri ve sonuçları senkronize edildi. Eşleşen ligler: " + syncedCompetitions.join(", ")
     });
   } catch (error) {
     await db.from("data_sync_runs").update({ finished_at: new Date().toISOString(), status: "failed", events_seen: seen, events_inserted: inserted, events_updated: updated, error_message: String(error).slice(0,2000) }).eq("id", syncRow.id);
