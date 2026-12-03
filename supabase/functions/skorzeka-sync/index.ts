@@ -127,22 +127,48 @@ Deno.serve(async (req: Request) => {
         if (!competition?.id) continue;
         const startYear = Number(localLeague.season || 2026);
         const season = String(startYear) + "/" + String((startYear + 1) % 100).padStart(2, "0");
-        const response = await fetch("https://openfootapi.com/v1/matches?competition=" + encodeURIComponent(competition.id) + "&season=" + encodeURIComponent(season), { headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey } });
-        if (!response.ok) {
-          errors.push("OpenFoot " + localLeague.name + ": HTTP " + response.status);
-          continue;
+        // OpenFoot season responses can be capped. Split the season into four
+        // non-overlapping date windows so later fixtures are not silently omitted.
+        const windows = [
+          [startYear + "-08-01", startYear + "-10-31"],
+          [startYear + "-11-01", (startYear + 1) + "-01-31"],
+          [(startYear + 1) + "-02-01", (startYear + 1) + "-04-30"],
+          [(startYear + 1) + "-05-01", (startYear + 1) + "-07-31"]
+        ];
+        let competitionHadData = false;
+        for (const [dateFrom, dateTo] of windows) {
+          const query = new URLSearchParams({
+            competition: competition.id, season, date_from: dateFrom, date_to: dateTo
+          });
+          const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
+            headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }
+          });
+          if (!response.ok) {
+            errors.push("OpenFoot " + localLeague.name + " (" + dateFrom + "–" + dateTo + "): HTTP " + response.status);
+            continue;
+          }
+          const payload = await response.json();
+          if (payload.meta?.unavailable?.length) {
+            errors.push("OpenFoot " + localLeague.name + ": veri sağlayıcı bu dönemi sunmuyor.");
+          }
+          for (const m of payload.data || []) {
+            seen++;
+            competitionHadData = true;
+            const home = m.homeTeam || {}, away = m.awayTeam || {};
+            const rawStatus = String(m.status || "scheduled").toLowerCase();
+            const period = String(m.period || m.statusDetail || "").toUpperCase();
+            const status = ["finished", "completed", "ended", "ft"].includes(rawStatus) ? "finished"
+              : rawStatus === "postponed" ? "postponed"
+              : rawStatus === "cancelled" ? "cancelled"
+              : rawStatus === "live" && period === "HT" ? "halftime"
+              : ["live", "in_progress", "in progress"].includes(rawStatus) ? "live"
+              : "scheduled";
+            const hs = Number.isInteger(m.homeScore) ? m.homeScore : Number.isInteger(m.score?.home) ? m.score.home : null;
+            const as = Number.isInteger(m.awayScore) ? m.awayScore : Number.isInteger(m.score?.away) ? m.score.away : null;
+            addFixture(m, "openfoot", localLeague.name, localLeague.country || "", { id:home.id, name:home.name, logo:home.logoUrl }, { id:away.id, name:away.name, logo:away.logoUrl }, m.kickoffAt, status, hs, as, "openfoot:" + m.id, localLeague.id);
+          }
         }
-        const payload = await response.json();
-        syncedCompetitions.push(localLeague.name);
-        for (const m of payload.data || []) {
-          seen++;
-          const home = m.homeTeam || {}, away = m.awayTeam || {};
-          const rawStatus = String(m.status || "scheduled").toLowerCase();
-          const status = rawStatus === "finished" ? "finished" : rawStatus === "postponed" ? "postponed" : rawStatus === "cancelled" ? "cancelled" : rawStatus === "live" ? "live" : "scheduled";
-          const hs = Number.isInteger(m.homeScore) ? m.homeScore : Number.isInteger(m.score?.home) ? m.score.home : null;
-          const as = Number.isInteger(m.awayScore) ? m.awayScore : Number.isInteger(m.score?.away) ? m.score.away : null;
-          addFixture(m, "openfoot", localLeague.name, localLeague.country || "", { id:home.id, name:home.name, logo:home.logoUrl }, { id:away.id, name:away.name, logo:away.logoUrl }, m.kickoffAt, status, hs, as, "openfoot:" + m.id, localLeague.id);
-        }
+        if (competitionHadData && !syncedCompetitions.includes(localLeague.name)) syncedCompetitions.push(localLeague.name);
       }
       if (!syncedCompetitions.length) errors.push("OpenFoot anahtarı geçerli ancak etkin liglerle eşleşen müsabaka bulunamadı.");
     }
