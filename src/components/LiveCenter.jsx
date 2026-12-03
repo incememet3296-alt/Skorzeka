@@ -68,7 +68,7 @@ export default function LiveCenter() {
       <div>
         <span className="eyebrow">LIVE MATCH CENTER / 03</span>
         <h1>Canlı maç <em>takibi.</em></h1>
-        <p>Canlı skorlar ve maç dakikaları sunucu üzerinden otomatik güncellenir. Ekran 30 saniyede bir yenilenir.</p>
+        <p>Canlı skorlar sunucu üzerinden 30 dakikada bir kontrol edilir. Ekran 30 saniyede bir yenilenir.</p>
       </div>
       <button className="btn-secondary" onClick={() => load(true)} disabled={refreshing || loading}>
         <RefreshCw size={15}/> {refreshing ? "Yenileniyor..." : "Yenile"}
