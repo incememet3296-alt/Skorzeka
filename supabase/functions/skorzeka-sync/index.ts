@@ -366,7 +366,7 @@ Deno.serve(async (req: Request) => {
       const previousPriority = sourcePriority(previous.source_payload?.source);
       const winner = rowPriority <= previousPriority ? row : previous;
       const other = winner === row ? previous : row;
-      const providerIds = {
+      const providerIds: Record<string,string> = {
         ...(other.source_payload?.provider_ids || {}),
         ...(winner.source_payload?.provider_ids || {})
       };
@@ -406,7 +406,7 @@ Deno.serve(async (req: Request) => {
       const existingRow = existingByKey.get(matchKey(row));
       if (!existingRow) {
         const source = row.source_payload?.source;
-        const providerIds = { ...(row.source_payload?.provider_ids || {}) };
+        const providerIds: Record<string,string> = { ...(row.source_payload?.provider_ids || {}) };
         if (source) providerIds[source] = row.external_id;
         row.source_payload = { ...row.source_payload, provider_ids: providerIds, provider_sources: Object.keys(providerIds) };
         insertRows.push(row);
@@ -415,7 +415,7 @@ Deno.serve(async (req: Request) => {
       const rowPriority = sourcePriority(row.source_payload?.source);
       const existingPriority = sourcePriority(existingRow.source_payload?.source);
       const rowWins = rowPriority <= existingPriority;
-      const providerIds = {
+      const providerIds: Record<string,string> = {
         ...(existingRow.source_payload?.provider_ids || {}),
         ...(row.source_payload?.provider_ids || {})
       };
