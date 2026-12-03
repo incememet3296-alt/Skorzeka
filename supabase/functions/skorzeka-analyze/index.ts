@@ -95,13 +95,13 @@ Deno.serve(async (req: Request) => {
 
   const homeHistory = (homeRows || []).slice(0, 12);
   const awayHistory = (awayRows || []).slice(0, 12);
-  if (homeHistory.length < 4 || awayHistory.length < 4) {
+  if (homeHistory.length < 2 || awayHistory.length < 2) {
     return json({
-      error: "Güvenilir analiz için iki takımın da en az 4 tamamlanmış geçmiş maçı gerekiyor.",
+      error: "Güvenilir analiz için iki takımın da en az 2 tamamlanmış geçmiş maçı gerekiyor.",
       code: "insufficient_history",
-      required_per_team: 4,
+      required_per_team: 2,
       available: { home: homeHistory.length, away: awayHistory.length },
-      hint: "Geçmiş sezon sonuçları ve fikstür verileri yüklendiğinde bu maç yeniden analiz edilebilir."
+      hint: "İki takımın geçmişinde en az 2 tamamlanmış maç bulunduğunda yeniden analiz edilebilir."
     }, 422);
   }
 
