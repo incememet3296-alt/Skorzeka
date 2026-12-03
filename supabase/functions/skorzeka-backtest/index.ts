@@ -55,7 +55,7 @@ function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory
   const lambdaAway=Math.max(0.15,Math.min(4.5,leagueAway*(aGF/Math.max(leagueAway,0.25))*(hGA/Math.max(leagueAway,0.25))/eloFactor));
   const maxGoals=12, matrix:number[][]=[];
   let total=0,home=0,draw=0,away=0,over=0,btts=0;
-  const teamModelWeight=0.8;
+  const teamModelWeight=1.0;
   const dcProbability=(homeLambda:number,awayLambda:number,hg:number,ag:number)=>{
     let p=poisson(homeLambda,hg)*poisson(awayLambda,ag);
     const rho=-0.06;
