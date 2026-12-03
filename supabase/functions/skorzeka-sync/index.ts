@@ -306,6 +306,10 @@ Deno.serve(async (req: Request) => {
       if (error) throw new Error("Takımlar kaydedilemedi: " + error.message);
       for (const row of data || []) teamIdByExternal.set(row.external_id, row.id);
     }
+    for (const team of teams) {
+      const id = teamIdByExternal.get(team.external_id);
+      if (id) { teamNameById.set(id, team.name); teamIdByName.set(norm(team.name), id); }
+    }
     // Date-window responses can overlap when an upstream provider normalizes
     // boundaries. Keep one canonical row per provider match ID before upsert.
     const uniquePendingMatches = [...new Map(pendingMatches.map(m => [m.external_id, m])).values()];
@@ -331,6 +335,59 @@ Deno.serve(async (req: Request) => {
         if (existing.has(row.external_id)) updated++; else inserted++;
       }
     }
+    // Import only supplied statistics; blank source fields remain null, never zero.
+    let statisticsRowsUpserted = 0;
+    const parseStat = (value: string) => value === undefined || value === null || value.trim() === "" ? null : Number.isFinite(Number(value)) ? Number(value) : null;
+    for (const leagueSource of [
+      { key: "TUR_1_super-lig", name: "Süper Lig" },
+      { key: "POR_1_primeira-liga", name: "Primeira Liga" }
+    ]) {
+      const localLeague: any = leagueByName.get(norm(leagueSource.name));
+      if (!localLeague?.id) continue;
+      const response = await fetch("https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/" +
+        leagueSource.key + "/results_2627.csv", { headers: { "Accept": "text/csv" }, signal: AbortSignal.timeout(15000) });
+      if (!response.ok) { errors.push("Open-Matchday istatistik " + leagueSource.name + ": HTTP " + response.status); continue; }
+      const resultRows = parseCsv(await response.text());
+      const { data: finishedMatches, error: finishedError } = await db.from("matches")
+        .select("id,home_team_id,away_team_id,kickoff_at").eq("league_id", localLeague.id)
+        .eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null);
+      if (finishedError) throw new Error(leagueSource.name + " tamamlanmış maçları okunamadı: " + finishedError.message);
+      const matchByKey = new Map<string, any>();
+      for (const match of finishedMatches || []) {
+        const key = [new Date(match.kickoff_at).toISOString().slice(0,10),
+          norm(teamNameById.get(match.home_team_id) || ""), norm(teamNameById.get(match.away_team_id) || "")].join("|");
+        matchByKey.set(key, match);
+      }
+      const statUpserts: any[] = [];
+      for (const row of resultRows) {
+        if (!row.date || !row.home || !row.away || row.ft_home === "" || row.ft_away === "") continue;
+        const match = matchByKey.get([row.date, norm(row.home), norm(row.away)].join("|"));
+        if (!match) continue;
+        const homeStats = {
+          shots: parseStat(row.home_shots), shots_on_target: parseStat(row.home_target),
+          fouls: parseStat(row.home_fouls), corners: parseStat(row.home_corners),
+          corners_first_half: parseStat(row.home_corners_1h), corners_second_half: parseStat(row.home_corners_2h),
+          yellow_cards: parseStat(row.home_yellow), red_cards: parseStat(row.home_red),
+          halftime_goals: parseStat(row.ht_home), source: "openmatchday"
+        };
+        const awayStats = {
+          shots: parseStat(row.away_shots), shots_on_target: parseStat(row.away_target),
+          fouls: parseStat(row.away_fouls), corners: parseStat(row.away_corners),
+          corners_first_half: parseStat(row.away_corners_1h), corners_second_half: parseStat(row.away_corners_2h),
+          yellow_cards: parseStat(row.away_yellow), red_cards: parseStat(row.away_red),
+          halftime_goals: parseStat(row.ht_away), source: "openmatchday"
+        };
+        const hasStats = (value: any) => Object.entries(value).some(([key, v]) => key !== "source" && v !== null);
+        if (hasStats(homeStats)) statUpserts.push({ match_id: match.id, team_id: match.home_team_id, stats: homeStats });
+        if (hasStats(awayStats)) statUpserts.push({ match_id: match.id, team_id: match.away_team_id, stats: awayStats });
+      }
+      for (const batch of chunks(statUpserts, 150)) {
+        const { error } = await db.from("match_statistics").upsert(batch, { onConflict: "match_id,team_id" });
+        if (error) throw new Error(leagueSource.name + " istatistikleri kaydedilemedi: " + error.message);
+        statisticsRowsUpserted += batch.length;
+      }
+    }
+
     const completedRows = matchRows.filter(m => m.status === "finished" && m.home_score !== null && m.away_score !== null);
     if (completedRows.length) {
       const ids = completedRows.map(m => m.external_id);
@@ -343,7 +400,8 @@ Deno.serve(async (req: Request) => {
       finished_at: new Date().toISOString(), status: finalStatus,
       events_seen: seen, events_inserted: inserted, events_updated: updated,
       details: {
-        source, team_count: teams.length, saved_match_count: matchRows.length, errors, window_diagnostics: windowDiagnostics,
+        source, team_count: teams.length, saved_match_count: matchRows.length, statistics_rows_upserted: statisticsRowsUpserted,
+        supplemental_source: "open-matchday (non-commercial; attribution in README)", errors, window_diagnostics: windowDiagnostics,
         note: source === "openligadb"
           ? "Anahtarsız ücretsiz topluluk kaynağı; Bundesliga, Premier League, La Liga ve Şampiyonlar Ligi. İddaa bülteninin tamamı değildir."
           : "OpenFoot ücretsiz Starter verileri; yaklaşan Bundesliga, Premier League ve Şampiyonlar Ligi fikstürleri ayrıca OpenLigaDB ile yenilenir."
