@@ -60,7 +60,7 @@ Deno.serve(async (req: Request) => {
     cronRequest = verified === true;
   }
   if (!cronRequest) {
-    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!token) return json({ error: "Oturum açmanız gerekiyor." }, 401);
     const authClient = createClient(url, anon, { auth: { persistSession: false }, global: { headers: { Authorization: "Bearer " + token } } });
     const { data: userData, error: authError } = await authClient.auth.getUser(token);
