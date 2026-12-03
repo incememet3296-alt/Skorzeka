@@ -13,8 +13,9 @@ Skorzeka, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık ür
 - **Maç öncesi analiz:** Maç seçilerek sunucu tarafında Poisson, Dixon–Coles ve Elo birleşimiyle olasılık raporu oluşturulur.
 - **Tahmin arşivi:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları saklanır.
 - **Sonuç değerlendirme:** Maç tamamlanıp skor güncellendiğinde bekleyen tahminler otomatik sonuçlandırılır.
-- **Maç sonrası:** Tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır.
+- **Maç sonrası:** Tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır. Ücretsiz kaynakların sağladığı gol dakikaları da gösterilir.
 - **Model performansı:** Sonuçlanmış tahminler üzerinden doğruluk, Brier skoru ve Log Loss hesaplanır.
+- **Yönetici geriye dönük testi:** Geçmiş maçlar kronolojik sırayla tekrar işlenir; her maç için yalnızca o tarihten önceki sonuçlar kullanılarak 1X2, gol ve KG tahminleri ölçülür. Olasılık kalibrasyon aralıkları da raporlanır.
 - **PWA:** Android tarayıcısından ana ekrana kurulabilir. Android için son test APK'sı [v1.0.10 sürümünde](https://github.com/incememet3296-alt/Skorzeka/releases/tag/apk-v1.0.10) yayımlandı. Bu WebView test paketi Google Play üretim imzası taşımaz; Play Store yayını için ayrı özel üretim anahtarı gerekir. Önceki v1.0.6 test paketi kullanılmamalıdır.
 
 ## Veri kaynakları ve kapsam
@@ -29,26 +30,35 @@ OpenLigaDB, API anahtarı veya üyelik gerektirmeden maç verisi sağlar. Şu an
 
 OpenLigaDB verisi topluluk tarafından güncellenir; eksik veya gecikmeli sonuçlar olabilir. Veriler ODbL 1.0 lisansına tabidir. Kaynak: https://www.openligadb.de/ ve https://api.openligadb.de/
 
-### Daha geniş lig kapsamı
+### Tarihsel arşiv ve ücretsiz istatistikler
 
-Yönetici, Maç Merkezi'ndeki güvenli sağlayıcı alanına OpenFoot API ücretsiz Starter anahtarını ekleyebilir. Anahtar Supabase Vault'ta şifreli saklanır; tarayıcı depolamasına veya GitHub'a yazılmaz.
+- **OpenFootball football.json (CC0-1.0):** 2024/25 ve 2025/26 sezonlarında Premier League, La Liga, Bundesliga, Serie A ve Ligue 1 maç sonuçları arşive alınır. Kamu malı lisansı nedeniyle tarihsel skor verisi araştırma ve model testi için kullanılabilir.
+- **Open-Matchday:** 2026/27 sezonunda 75 yarışma için fikstür, sonuç, gol dakikaları ve bazı liglerde şut, isabetli şut, korner, faul ve kart verileri sunar. Kaynak yalnızca bilgilendirme ve ticari olmayan kullanım içindir; kapsam her ligde aynı değildir. Ticari kullanıma geçilirse bu kaynağın kullanımı ayrıca lisans açısından yeniden değerlendirilmelidir.
+- **OpenLigaDB:** Bundesliga, Premier League ve Şampiyonlar Ligi için anahtarsız topluluk fikstür kaynağıdır.
 
-OpenFoot Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Ücretsiz planla canlı maç skorları alınabilir; canlı olaylar, doğrulanmış ilk 11 ve xG için Developer planı gerekir. Desteklenen ligler katalogdan otomatik eşleştirilir. Türkiye Süper Lig kapsamı için bu anahtar gerekir.
+### OpenFoot Starter
+
+Yönetici, güvenli sağlayıcı alanına OpenFoot API ücretsiz Starter anahtarını ekleyebilir. Anahtar Supabase Vault'ta saklanır; tarayıcı depolamasına veya GitHub'a yazılmaz.
+
+Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canlı skor/dakika kapsamı sağlayıcı yanıtına bağlıdır. Canlı olaylar, doğrulanmış ilk 11 ve gerçek xG bazı liglerde Developer planı gerektirir.
 
 - Dokümantasyon: https://openfootapi.com/docs
 - Ücretsiz plan: https://openfootapi.com/pricing
 - Kapsam: https://openfootapi.com/coverage
+- OpenFootball arşivi: https://github.com/openfootball/football.json
+- Open-Matchday: https://github.com/oladeeayo/open-matchday
 
-**Önemli sınırlar:** İddaa'nın herkese açık, resmî bir maç listesi API'si doğrulanmadı. Bu nedenle Skorzeka iddaa bülteninin tamamını aldığını iddia etmez. OpenFoot ücretsiz Starter planı da xG, doğrulanmış kadro ve canlı olay verilerini içermez. Bu alanlar için ilgili sağlayıcının ayrıca desteklemesi gerekir.
+**Önemli sınırlar:** İddaa'nın herkese açık, resmî bir maç listesi API'si doğrulanmadı. Bu nedenle Skorzeka iddaa bülteninin tamamını aldığını iddia etmez. Ücretsiz kaynaklarda bütün ligler için gerçek xG, sakatlık listesi ve doğrulanmış ilk 11 kapsamı yoktur. Eksik veriler sıfırla doldurulmaz ve tahmin motoruna sahte bilgi olarak eklenmez.
 
 ## Analiz motoru
 
 - **Poisson:** Gol sayısı ve skor olasılık dağılımı.
 - **Dixon–Coles:** Düşük skorlu maçlarda bağımlılık düzeltmesi.
-- **Elo:** Rakip gücü ve saha avantajına dayalı takım seviyesi.
-- **Birleşik tahmin:** Gol modelinin 1X2 olasılıkları Elo gücüyle harmanlanır.
+- **Elo:** Tamamlanmış maçlar kronolojik sırayla işlenerek genel takım gücü hesaplanır.
+- **Tek skor dağılımı:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları aynı Poisson + Dixon–Coles skor matrisinden çıkarılır.
+- **Model gol tahmini:** Gösterilen gol beklentisi takım geçmişi ve lig ortalamalarından türetilir; sağlayıcı xG verisi değildir.
 - **Veri yeterliliği:** İki takımın da en az dört tamamlanmış geçmiş maçı yoksa tahmin üretilmez.
-- **Model değerlendirmesi:** Yalnızca sonuçlanmış tahminler ölçülür; bekleyen tahminler başarı hesabına katılmaz.
+- **Model değerlendirmesi:** Gerçek tahmin arşivi ve ayrı kronolojik geriye dönük test üzerinden doğruluk, Brier, Log Loss ve kalibrasyon ölçülür.
 
 Bu olasılıklar istatistiksel tahmindir; kesin sonuç veya kazanç garantisi değildir. Model kalitesi yeterli örneklem oluşmadan yüksek gösterilmez.
 
