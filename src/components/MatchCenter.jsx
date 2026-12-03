@@ -1,0 +1,171 @@
+import { useEffect, useMemo, useState } from "react";
+import { Activity, AlertCircle, BarChart3, CalendarDays, CheckCircle2, Clock3, RefreshCw, Search, Target, Trophy } from "lucide-react";
+import { supabase } from "../lib/supabase";
+import "./match-center.css";
+
+const dateTR = value => value ? new Date(value).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" }) : "Tarih belirtilmedi";
+const statusTR = status => ({ scheduled: "Planlandı", live: "Canlı", halftime: "Devre", finished: "Tamamlandı", postponed: "Ertelendi", cancelled: "İptal" }[status] || status || "Bilinmiyor");
+const sourceTR = source => ({ openligadb: "OpenLigaDB · ücretsiz", openfoot: "OpenFoot" }[source] || "Veri kaynağı");
+
+export default function MatchCenter({ isAdmin, mode = "matches" }) {
+  const [matches, setMatches] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState("");
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [reports, setReports] = useState({});
+  const [analyzing, setAnalyzing] = useState("");
+
+  async function loadMatches() {
+    setError("");
+    const now = new Date();
+    const from = new Date(now); from.setDate(from.getDate() - 45);
+    const to = new Date(now); to.setDate(to.getDate() + 45);
+    const { data, error: matchError } = await supabase.from("matches")
+      .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,minute,external_id,source_payload")
+      .gte("kickoff_at", from.toISOString()).lte("kickoff_at", to.toISOString())
+      .order("kickoff_at", { ascending: true }).limit(500);
+    if (matchError) throw matchError;
+    const rows = data || [];
+    const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id, m.away_team_id]).filter(Boolean))];
+    const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
+    const [teamResult, leagueResult] = await Promise.all([
+      teamIds.length ? supabase.from("teams").select("id,name,logo_url").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
+      leagueIds.length ? supabase.from("leagues").select("id,name,country").in("id", leagueIds) : Promise.resolve({ data: [], error: null })
+    ]);
+    if (teamResult.error) throw teamResult.error;
+    if (leagueResult.error) throw leagueResult.error;
+    const teams = new Map((teamResult.data || []).map(t => [t.id, t]));
+    const leagues = new Map((leagueResult.data || []).map(l => [l.id, l]));
+    setMatches(rows.map(m => ({
+      ...m,
+      home: teams.get(m.home_team_id),
+      away: teams.get(m.away_team_id),
+      league: leagues.get(m.league_id),
+      source: m.source_payload?.source || (m.external_id || "").split(":")[0]
+    })));
+  }
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    loadMatches().catch(e => { if (active) setError(e.message || "Maçlar yüklenemedi."); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function refresh() {
+    setRefreshing(true);
+    try { await loadMatches(); } catch (e) { setError(e.message || "Maçlar yenilenemedi."); }
+    finally { setRefreshing(false); }
+  }
+
+  async function syncFixtures() {
+    setSyncing(true); setSyncMessage(""); setError("");
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke("skorzeka-sync", { body: {} });
+      if (invokeError) {
+        let message = invokeError.message || "Maç senkronizasyonu başarısız.";
+        try { const detail = await invokeError.context.json(); message = detail.error || detail.message || message; } catch {}
+        throw new Error(message);
+      }
+      setSyncMessage(data?.message || "Maç verileri güncellendi.");
+      await loadMatches();
+    } catch (e) {
+      setError(e.message || "Maç verileri alınamadı.");
+    } finally { setSyncing(false); }
+  }
+
+  async function analyze(match) {
+    setAnalyzing(match.id);
+    setError("");
+    setReports(current => ({ ...current, [match.id]: null }));
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke("skorzeka-analyze", { body: { match_id: match.id } });
+      if (invokeError) {
+        let message = invokeError.message || "Analiz tamamlanamadı.";
+        try { const detail = await invokeError.context.json(); message = detail.error || detail.message || message; } catch {}
+        throw new Error(message);
+      }
+      if (data?.error) throw new Error(data.error);
+      setReports(current => ({ ...current, [match.id]: data }));
+    } catch (e) {
+      setReports(current => ({ ...current, [match.id]: { error: e.message || "Analiz tamamlanamadı." } }));
+    } finally { setAnalyzing(""); }
+  }
+
+  const filtered = useMemo(() => matches.filter(m => {
+    const haystack = [m.home?.name, m.away?.name, m.league?.name, m.league?.country].join(" ").toLocaleLowerCase("tr");
+    const queryMatch = !search || haystack.includes(search.toLocaleLowerCase("tr"));
+    const dateMatch = !dateFilter || (m.kickoff_at || "").slice(0,10) === dateFilter;
+    return queryMatch && dateMatch;
+  }), [matches, search, dateFilter]);
+
+  const isAnalysis = mode === "prematch";
+  return <div className="match-center">
+    <div className="mc-heading">
+      <div>
+        <div className="mc-eyebrow">{isAnalysis ? "PRE-MATCH INTELLIGENCE" : "MATCH CENTER / FİKSTÜR"}</div>
+        <h1>{isAnalysis ? <>Maç <em>analizi.</em></> : <>Maç <em>merkezi.</em></>}</h1>
+        <p>{isAnalysis ? "Gerçek fikstürden bir karşılaşma seç. Skorzeka geçmiş performans verileriyle olasılık raporu oluştursun." : "Ücretsiz kaynaklardan alınan fikstürleri incele ve karşılaşmaları analiz et."}</p>
+      </div>
+      <div className="mc-actions">
+        <button className="mc-secondary" onClick={refresh} disabled={refreshing || loading}><RefreshCw size={15}/> Yenile</button>
+        {isAdmin && <button className="mc-primary" onClick={syncFixtures} disabled={syncing}><Activity size={15}/> {syncing ? "Maçlar alınıyor..." : "Ücretsiz maçları yükle"}</button>}
+      </div>
+    </div>
+
+    {syncMessage && <div className="mc-notice success"><CheckCircle2 size={17}/><span>{syncMessage}</span></div>}
+    {error && <div className="mc-notice error"><AlertCircle size={17}/><span>{error}</span></div>}
+    <div className="mc-toolbar">
+      <label className="mc-search"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Takım veya lig ara..."/></label>
+      <label className="mc-date"><CalendarDays size={15}/><input type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)}/></label>
+      <span className="mc-count">{filtered.length} karşılaşma</span>
+    </div>
+
+    {loading ? <div className="mc-empty"><RefreshCw className="mc-spin" size={25}/><b>Fikstür yükleniyor...</b></div> :
+      filtered.length === 0 ? <div className="mc-empty"><CalendarDays size={28}/><b>{matches.length ? "Bu filtrede maç bulunamadı." : "Henüz maç verisi yok."}</b><p>{matches.length ? "Arama veya tarih filtresini değiştirebilirsin." : isAdmin ? "Ücretsiz maçları yükle düğmesine bas. Şu anda anahtarsız kaynak yalnızca bazı Avrupa liglerini kapsıyor." : "Yönetici ücretsiz maç senkronizasyonunu başlattığında karşılaşmalar burada görünecek."}</p></div> :
+      <div className="mc-list">{filtered.map(match => {
+        const report = reports[match.id];
+        const busy = analyzing === match.id;
+        return <article className="mc-match" key={match.id}>
+          <div className="mc-match-top">
+            <span className="mc-league"><Trophy size={13}/>{match.league?.name || "Lig bilgisi yok"}</span>
+            <span className={"mc-status " + (match.status === "live" ? "live" : match.status === "finished" ? "done" : "")}>{match.status === "live" ? <i/> : null}{statusTR(match.status)}</span>
+          </div>
+          <div className="mc-match-main">
+            <div className="mc-team"><span className="mc-team-logo">{match.home?.logo_url ? <img src={match.home.logo_url} alt=""/> : (match.home?.name || "?").slice(0,1)}</span><b>{match.home?.name || "Ev sahibi"}</b></div>
+            <div className="mc-score">
+              {match.home_score !== null && match.away_score !== null ? <strong>{match.home_score} : {match.away_score}</strong> : <strong className="mc-vs">VS</strong>}
+              <small><Clock3 size={12}/>{dateTR(match.kickoff_at)}</small>
+              {match.status === "live" && match.minute !== null ? <small>{match.minute}'</small> : null}
+            </div>
+            <div className="mc-team away"><span className="mc-team-logo">{match.away?.logo_url ? <img src={match.away.logo_url} alt=""/> : (match.away?.name || "?").slice(0,1)}</span><b>{match.away?.name || "Deplasman"}</b></div>
+          </div>
+          <div className="mc-match-bottom">
+            <small>Kaynak: {sourceTR(match.source)}</small>
+            <button className="mc-analyze" onClick={() => analyze(match)} disabled={busy || match.status === "finished"}>
+              {busy ? "Hesaplanıyor..." : <><Target size={14}/> Analiz et</>}
+            </button>
+          </div>
+          {report && <div className={"mc-report " + (report.error ? "failed" : "")}>
+            {report.error ? <><AlertCircle size={15}/><span>{report.error}</span></> : <>
+              <div className="mc-report-title"><BarChart3 size={15}/><b>Skorzeka olasılık raporu</b><span>Veri güveni: %{report.confidence}</span></div>
+              <div className="mc-probs">
+                <div><small>1 · {match.home?.name}</small><b>%{report.probabilities.home_win}</b></div>
+                <div><small>X · Beraberlik</small><b>%{report.probabilities.draw}</b></div>
+                <div><small>2 · {match.away?.name}</small><b>%{report.probabilities.away_win}</b></div>
+              </div>
+              <div className="mc-report-extra"><span>2,5 Üst <b>%{report.probabilities.over_2_5}</b></span><span>Karşılıklı gol <b>%{report.probabilities.btts_yes}</b></span><span>Gol beklentisi <b>{report.metrics.expected_goals.home} - {report.metrics.expected_goals.away}</b></span></div>
+              <div className="mc-top-scores">En olası skorlar: {(report.metrics.top_scores || []).slice(0,3).map(s => s.score + " (%" + s.probability + ")").join(" · ")}</div>
+              <small className="mc-model-note">Poisson + Dixon-Coles + Elo. Olasılıklar tahmindir, kesin sonuç değildir.</small>
+            </>}
+          </div>}
+        </article>;
+      })}</div>
+    }
+    <div className="mc-source-note"><Activity size={15}/><span>Maç fikstürü ile analiz verisi farklı kaynaklardan gelebilir. Anahtarsız OpenLigaDB kaynağı tüm iddaa bültenini kapsamaz; daha geniş lig kapsamı için OpenFoot ücretsiz API anahtarı gerekir.</span></div>
+  </div>;
+}
