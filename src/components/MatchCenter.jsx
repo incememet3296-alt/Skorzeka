@@ -42,14 +42,24 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const rows = mode === "saved" ? allRows.filter(m => favoriteList.includes(m.id)) : allRows;
     const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id, m.away_team_id]).filter(Boolean))];
     const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
-    const [teamResult, leagueResult] = await Promise.all([
+    const [teamResult, leagueResult, analysisResult] = await Promise.all([
       teamIds.length ? supabase.from("teams").select("id,name,logo_url").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
-      leagueIds.length ? supabase.from("leagues").select("id,name,country").in("id", leagueIds) : Promise.resolve({ data: [], error: null })
+      leagueIds.length ? supabase.from("leagues").select("id,name,country").in("id", leagueIds) : Promise.resolve({ data: [], error: null }),
+      rows.length ? supabase.from("analysis_runs").select("id,match_id,probabilities,metrics,confidence,summary,created_at").in("match_id", rows.map(m => m.id)).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null })
     ]);
     if (teamResult.error) throw teamResult.error;
     if (leagueResult.error) throw leagueResult.error;
+    if (analysisResult.error) throw analysisResult.error;
     const teams = new Map((teamResult.data || []).map(t => [t.id, t]));
     const leagues = new Map((leagueResult.data || []).map(l => [l.id, l]));
+    const latestReports = {};
+    for (const run of analysisResult.data || []) {
+      if (!latestReports[run.match_id]) latestReports[run.match_id] = {
+        analysis_id: run.id, probabilities: run.probabilities, metrics: run.metrics,
+        confidence: Number(run.confidence), summary: run.summary, created_at: run.created_at
+      };
+    }
+    setReports(latestReports);
     setMatches(rows.map(m => ({
       ...m,
       home: teams.get(m.home_team_id),
