@@ -27,14 +27,21 @@ export default function PostMatchReview() {
       const rows = matches || [];
       const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id,m.away_team_id]))];
       const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
-      const [teamRes, leagueRes, predictionRes] = await Promise.all([
+      const [teamRes, leagueRes, predictionRes, eventRes] = await Promise.all([
         teamIds.length ? supabase.from("teams").select("id,name").in("id",teamIds) : Promise.resolve({data:[],error:null}),
         leagueIds.length ? supabase.from("leagues").select("id,name").in("id",leagueIds) : Promise.resolve({data:[],error:null}),
-        rows.length ? supabase.from("predictions").select("match_id,analysis_run_id,market,selection,probability,result,created_at").in("match_id",rows.map(m=>m.id)).order("created_at",{ascending:false}) : Promise.resolve({data:[],error:null})
+        rows.length ? supabase.from("predictions").select("match_id,analysis_run_id,market,selection,probability,result,created_at").in("match_id",rows.map(m=>m.id)).order("created_at",{ascending:false}) : Promise.resolve({data:[],error:null}),
+        rows.length ? supabase.from("match_events").select("match_id,event_type,minute,details").in("match_id",rows.map(m=>m.id)).order("minute",{ascending:true}) : Promise.resolve({data:[],error:null})
       ]);
       if (teamRes.error) throw teamRes.error;
       if (leagueRes.error) throw leagueRes.error;
       if (predictionRes.error) throw predictionRes.error;
+      if (eventRes.error) throw eventRes.error;
+      const eventsByMatch = new Map();
+      for (const event of eventRes.data || []) {
+        if (!eventsByMatch.has(event.match_id)) eventsByMatch.set(event.match_id, []);
+        eventsByMatch.get(event.match_id).push(event);
+      }
       const teams = new Map((teamRes.data||[]).map(t=>[t.id,t.name]));
       const leagues = new Map((leagueRes.data||[]).map(l=>[l.id,l.name]));
       const byMatch = new Map();
@@ -59,7 +66,8 @@ export default function PostMatchReview() {
         return {
           ...m, home:teams.get(m.home_team_id)||"Ev sahibi", away:teams.get(m.away_team_id)||"Deplasman",
           league:leagues.get(m.league_id)||"Lig bilgisi yok",
-          resultOneXTwo:summarize(oneXTwo), resultTotal:summarize(total), resultBtts:summarize(btts)
+          resultOneXTwo:summarize(oneXTwo), resultTotal:summarize(total), resultBtts:summarize(btts),
+          events:eventsByMatch.get(m.id)||[]
         };
       });
       if (active) setItems(result);
@@ -87,6 +95,10 @@ export default function PostMatchReview() {
           {match.resultTotal && <div className="pr-eval-row"><span>Gol tahmini</span><b>{pickName("total_goals",match.resultTotal.predicted)}</b><em className={match.resultTotal.correct?"correct":"wrong"}>{match.resultTotal.correct?"Doğru":"Yanlış"}</em></div>}
           {match.resultBtts && <div className="pr-eval-row"><span>KG tahmini</span><b>{pickName("btts",match.resultBtts.predicted)}</b><em className={match.resultBtts.correct?"correct":"wrong"}>{match.resultBtts.correct?"Doğru":"Yanlış"}</em></div>}
         </div> : <div className="pr-no-prediction"><BarChart3 size={14}/> Bu maç için önceden kaydedilmiş tahmin yok.</div>}
+        {match.events.length > 0 && <div className="pr-events"><span className="pr-events-title">GOL DAKİKALARI · KAYNAK VERİSİ</span>
+          <div className="pr-events-list">{match.events.map((event,index)=><span key={event.match_id+"-"+event.minute+"-"+index}><b>{event.minute}'</b> {event.details?.scorer || "Gol"}</span>)}</div>
+          <small>Golü atan takım, kaynakta belirtilmediği için gösterilmez. Bu kayıt canlı bildirim değildir.</small>
+        </div>}
       </article>)}</div>
     }
   </div>;
