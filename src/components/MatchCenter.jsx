@@ -7,6 +7,17 @@ const dateTR = value => value ? new Date(value).toLocaleString("tr-TR", { dateSt
 const statusTR = status => ({ scheduled: "Planlandı", live: "Canlı", halftime: "Devre", finished: "Tamamlandı", postponed: "Ertelendi", cancelled: "İptal" }[status] || status || "Bilinmiyor");
 const sourceTR = source => ({ openligadb: "OpenLigaDB · ücretsiz", openfoot: "OpenFoot" }[source] || "Veri kaynağı");
 
+// Haftayı Türkiye cihaz saatine göre Pazartesi 00:00 - sonraki Pazartesi 00:00 kabul et.
+const getCurrentWeekRange = (base = new Date()) => {
+  const start = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  const day = (start.getDay() + 6) % 7;
+  start.setDate(start.getDate() - day);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 7);
+  return { start, end };
+};
+const isFinishedMatch = match => ["finished", "completed", "ended", "FT"].includes(String(match.status || "").toLowerCase());
+
 export default function MatchCenter({ isAdmin, mode = "matches" }) {
   const [matches, setMatches] = useState([]);
   const [favoriteIds, setFavoriteIds] = useState(new Set());
@@ -25,8 +36,10 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
   async function loadMatches() {
     setError("");
     const now = new Date();
-    const from = new Date(now); from.setDate(from.getDate() - 45);
-    const to = new Date(now); to.setDate(to.getDate() + 45);
+    const week = getCurrentWeekRange(now);
+    const from = mode === "prematch" ? week.start : new Date(now);
+    const to = mode === "prematch" ? week.end : new Date(now);
+    if (mode !== "prematch") { from.setDate(from.getDate() - 45); to.setDate(to.getDate() + 45); }
     const { data, error: matchError } = await supabase.from("matches")
       .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,minute,external_id,source_payload")
       .gte("kickoff_at", from.toISOString()).lte("kickoff_at", to.toISOString())
@@ -137,12 +150,22 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     } finally { setAnalyzing(""); }
   }
 
-  const filtered = useMemo(() => matches.filter(m => {
-    const haystack = [m.home?.name, m.away?.name, m.league?.name, m.league?.country].join(" ").toLocaleLowerCase("tr");
-    const queryMatch = !search || haystack.includes(search.toLocaleLowerCase("tr"));
-    const dateMatch = !dateFilter || (m.kickoff_at || "").slice(0,10) === dateFilter;
-    return queryMatch && dateMatch;
-  }), [matches, search, dateFilter]);
+  const filtered = useMemo(() => {
+    const week = getCurrentWeekRange(new Date());
+    return matches.filter(m => {
+      const haystack = [m.home?.name, m.away?.name, m.league?.name, m.league?.country].join(" ").toLocaleLowerCase("tr");
+      const queryMatch = !search || haystack.includes(search.toLocaleLowerCase("tr"));
+      const kickoff = m.kickoff_at ? new Date(m.kickoff_at) : null;
+      const weekMatch = mode !== "prematch" || (kickoff && kickoff >= week.start && kickoff < week.end);
+      const dateMatch = !dateFilter || (m.kickoff_at || "").slice(0,10) === dateFilter;
+      return queryMatch && weekMatch && dateMatch;
+    }).sort((a, b) => {
+      // Oynanmamış/canlı maçlar önce; tamamlanan sonuçlar listenin altında.
+      const finishedOrder = Number(isFinishedMatch(a)) - Number(isFinishedMatch(b));
+      if (finishedOrder) return finishedOrder;
+      return new Date(a.kickoff_at || 0) - new Date(b.kickoff_at || 0);
+    });
+  }, [matches, search, dateFilter, mode]);
 
   const isAnalysis = mode === "prematch";
   const isSaved = mode === "saved";
@@ -151,7 +174,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
       <div>
         <div className="mc-eyebrow">{isAnalysis ? "PRE-MATCH INTELLIGENCE" : isSaved ? "PERSONAL WATCHLIST" : "MATCH CENTER / FİKSTÜR"}</div>
         <h1>{isAnalysis ? <>Maç <em>analizi.</em></> : isSaved ? <>Takip <em>listem.</em></> : <>Maç <em>merkezi.</em></>}</h1>
-        <p>{isAnalysis ? "Gerçek fikstürden bir karşılaşma seç. Skorzeka geçmiş performans verileriyle olasılık raporu oluştursun." : isSaved ? "Takip ettiğin karşılaşmaları burada görüntüle ve istediğinde analiz et." : "Ücretsiz kaynaklardan alınan fikstürleri incele ve karşılaşmaları analiz et."}</p>
+        <p>{isAnalysis ? "Yalnızca bu hafta oynanacak karşılaşmalar. Oynanmamış maçlar üstte, tamamlanan maçların sonuçları listenin altında gösterilir." : isSaved ? "Takip ettiğin karşılaşmaları burada görüntüle ve istediğinde analiz et." : "Ücretsiz kaynaklardan alınan fikstürleri incele ve karşılaşmaları analiz et."}</p>
       </div>
       <div className="mc-actions">
         <button className="mc-secondary" onClick={refresh} disabled={refreshing || loading}><RefreshCw size={15}/> Yenile</button>
