@@ -10,3 +10,7 @@
 .mp-spin{animation:mpSpin 1s linear infinite}
 @keyframes mpSpin{to{transform:rotate(360deg)}}
 @media(max-width:680px){.mp-backtest .mp-section-title{align-items:flex-start;flex-direction:column}.mp-backtest .btn-secondary{width:100%}}
+
+.mp-reliability{margin-top:16px}
+.mp-reliability>b{display:block;font-size:13px;margin-bottom:4px}
+.mp-reliability>small{display:block;color:var(--muted,#9aa4b2);font-size:11px;margin-bottom:9px}
