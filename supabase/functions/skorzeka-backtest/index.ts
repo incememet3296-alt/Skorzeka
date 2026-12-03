@@ -80,7 +80,25 @@ function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory
     if(hg+ag>=3)over+=p;
     if(hg>0&&ag>0)btts+=p;
   }
-  return {home,draw,away,over,under:1-over,btts,noBtts:1-btts};
+  let baseTotal=0,baseHome=0,baseDraw=0,baseAway=0,baseOver=0,baseBtts=0;
+  const baseMatrix:number[][]=[];
+  for(let hg=0;hg<=maxGoals;hg++){
+    baseMatrix[hg]=[];
+    for(let ag=0;ag<=maxGoals;ag++){
+      baseMatrix[hg][ag]=dcProbability(leagueHome,leagueAway,hg,ag);
+      baseTotal+=baseMatrix[hg][ag];
+    }
+  }
+  for(let hg=0;hg<=maxGoals;hg++)for(let ag=0;ag<=maxGoals;ag++){
+    const p=baseMatrix[hg][ag]/baseTotal;
+    if(hg>ag)baseHome+=p;else if(hg===ag)baseDraw+=p;else baseAway+=p;
+    if(hg+ag>=3)baseOver+=p;
+    if(hg>0&&ag>0)baseBtts+=p;
+  }
+  return {
+    home,draw,away,over,under:1-over,btts,noBtts:1-btts,
+    baseline:{home:baseHome,draw:baseDraw,away:baseAway,over:baseOver,under:1-baseOver,btts:baseBtts,noBtts:1-baseBtts}
+  };
 }
 function addScore(bucket:any, probabilities:number[], actual:number) {
   const clipped=probabilities.map(p=>Math.max(0.000001,Math.min(0.999999,p)));
@@ -128,7 +146,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(!matches.length)return json({error:"Geriye dönük test için tamamlanmış maç bulunamadı."},422);
   const teamHistory=new Map<string,any[]>(),leagueHistory=new Map<string,any[]>(),elo:Record<string,number>={};
-  const market:any={oneXTwo:[],total:[],btts:[]};
+  const market:any={oneXTwo:[],total:[],btts:[],baselineOneXTwo:[],baselineTotal:[],baselineBtts:[]};
   let tested=0,skipped=0;
   // Process equal kickoff timestamps as one batch so matches from the same
   // kickoff cannot leak into each other's pre-match history or league baseline.
@@ -152,6 +170,9 @@ Deno.serve(async(req:Request)=>{
           market.oneXTwo.push({...one,reliability:[{p:p.home,y:actual1===0?1:0},{p:p.draw,y:actual1===1?1:0},{p:p.away,y:actual1===2?1:0}]});
           market.total.push({...totalScore,reliability:[{p:p.over,y:actualTotal===0?1:0}]});
           market.btts.push({...bttsScore,reliability:[{p:p.btts,y:actualBtts===0?1:0}]});
+          market.baselineOneXTwo.push(addScore(null,[p.baseline.home,p.baseline.draw,p.baseline.away],actual1));
+          market.baselineTotal.push(addScore(null,[p.baseline.over,p.baseline.under],actualTotal));
+          market.baselineBtts.push(addScore(null,[p.baseline.btts,p.baseline.noBtts],actualBtts));
           tested++;
         }else skipped++;
       }
@@ -178,6 +199,7 @@ Deno.serve(async(req:Request)=>{
     period:{from:from.toISOString(),to:to.toISOString()},
     historical_matches_processed:matches.length,tested_matches:tested,skipped_insufficient_history:skipped,
     markets:{one_x_two:summarize(market.oneXTwo),over_under_2_5:summarize(market.total),both_teams_to_score:summarize(market.btts)},
+    league_baseline:{one_x_two:summarize(market.baselineOneXTwo),over_under_2_5:summarize(market.baselineTotal),both_teams_to_score:summarize(market.baselineBtts)},
     note:"Bu test geçmiş maçları kronolojik sırayla işler; her maç için yalnızca o tarihten önceki sonuçları kullanır. Test örneklemi ve veri kapsamı model başarısının garantisi değildir."
   });
 });
