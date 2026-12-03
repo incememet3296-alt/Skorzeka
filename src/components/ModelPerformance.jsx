@@ -93,6 +93,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th><th>Lig baz Brier</th></tr></thead><tbody>
           {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
         </tbody></table></div>
+        <div className="mp-backtest-meta">Lig baz çizgisi, aynı ligdeki geçmiş maçların ortalama gol dağılımını kullanır. Brier ve Log Loss değerleri düştükçe tahmin kalitesi artar.</div>
         {backtest.markets.one_x_two?.reliability?.length > 0 && <div className="mp-reliability">
           <b>1X2 olasılık kalibrasyonu</b>
           <small>Modelin verdiği olasılık aralığı ile gerçekleşen sonuçların oranı</small>
