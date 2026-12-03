@@ -8,13 +8,14 @@ Skorzeka, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık ür
 - **Yönetim paneli:** Kullanıcı kayıtları, aktif hesaplar ve PWA yükleme ölçümleri.
 - **Maç merkezi:** Supabase veritabanındaki fikstürleri takım, lig ve tarihe göre listeleme.
 - **Takip listem:** Kullanıcılar maçları kişisel listelerine ekleyebilir; kayıtlar hesap bazında korunur.
-- **Otomatik fikstür senkronizasyonu:** Supabase Edge Function, altı saatte bir merkezi veri güncellemesi yapar.
+- **Fikstür senkronizasyonu:** Sezon verileri tarih aralıkları ve sağlayıcının sayfalama imkânı üzerinden alınır; günlük merkezi güncelleme çalışır.
+- **Canlı skor senkronizasyonu:** OpenFoot Starter ile canlı maç skoru/dakikası 15 dakikada bir sunucu tarafında kontrol edilir; arayüz 30 saniyede bir yenilenir.
 - **Maç öncesi analiz:** Maç seçilerek sunucu tarafında Poisson, Dixon–Coles ve Elo birleşimiyle olasılık raporu oluşturulur.
 - **Tahmin arşivi:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları saklanır.
 - **Sonuç değerlendirme:** Maç tamamlanıp skor güncellendiğinde bekleyen tahminler otomatik sonuçlandırılır.
 - **Maç sonrası:** Tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır.
 - **Model performansı:** Sonuçlanmış tahminler üzerinden doğruluk, Brier skoru ve Log Loss hesaplanır.
-- **PWA:** Android tarayıcısından ana ekrana kurulabilir.
+- **PWA:** Android tarayıcısından ana ekrana kurulabilir. Yerel Android APK/TWA paketi ve Play Store imzalı sürümü henüz oluşturulmamıştır.
 
 ## Veri kaynakları ve kapsam
 
@@ -32,7 +33,7 @@ OpenLigaDB verisi topluluk tarafından güncellenir; eksik veya gecikmeli sonuç
 
 Yönetici, Maç Merkezi'ndeki güvenli sağlayıcı alanına OpenFoot API ücretsiz Starter anahtarını ekleyebilir. Anahtar Supabase Vault'ta şifreli saklanır; tarayıcı depolamasına veya GitHub'a yazılmaz.
 
-OpenFoot Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Desteklenen ligler katalogdan otomatik eşleştirilir. Türkiye Süper Lig kapsamı için bu anahtar gerekir.
+OpenFoot Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Ücretsiz planla canlı maç skorları alınabilir; canlı olaylar, doğrulanmış ilk 11 ve xG için Developer planı gerekir. Desteklenen ligler katalogdan otomatik eşleştirilir. Türkiye Süper Lig kapsamı için bu anahtar gerekir.
 
 - Dokümantasyon: https://openfootapi.com/docs
 - Ücretsiz plan: https://openfootapi.com/pricing
