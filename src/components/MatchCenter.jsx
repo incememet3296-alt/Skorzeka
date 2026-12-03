@@ -232,6 +232,12 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                 <div><small>2 · {match.away?.name}</small><b>%{report.probabilities.away_win}</b></div>
               </div>
               <div className="mc-report-extra"><span>2,5 Üst <b>%{report.probabilities.over_2_5}</b></span><span>Karşılıklı gol <b>%{report.probabilities.btts_yes}</b></span><span>Model gol tahmini <b>{report.metrics.expected_goals.home} - {report.metrics.expected_goals.away}</b></span></div>
+              {report.metrics.fixture_load && <div className="mc-report-extra">
+                <span>Dinlenme (gün) <b>{report.metrics.fixture_load.home.rest_days ?? "—"} / {report.metrics.fixture_load.away.rest_days ?? "—"}</b></span>
+                <span>Son 14 gün maç <b>{report.metrics.fixture_load.home.matches_last_14_days} / {report.metrics.fixture_load.away.matches_last_14_days}</b></span>
+                <span>Son 30 gün maç <b>{report.metrics.fixture_load.home.matches_last_30_days} / {report.metrics.fixture_load.away.matches_last_30_days}</b></span>
+                <span>İkili rekabet (son 5) <b>{report.metrics.head_to_head?.home_team_wins ?? 0} / {report.metrics.head_to_head?.draws ?? 0} / {report.metrics.head_to_head?.away_team_wins ?? 0}</b></span>
+              </div>}
               {report.metrics.match_statistics && <div className="mc-report-extra">
                 <span>Şut <b>{report.metrics.match_statistics.home.shots ?? "—"} / {report.metrics.match_statistics.away.shots ?? "—"}</b></span>
                 <span>İsabetli şut <b>{report.metrics.match_statistics.home.shots_on_target ?? "—"} / {report.metrics.match_statistics.away.shots_on_target ?? "—"}</b></span>
