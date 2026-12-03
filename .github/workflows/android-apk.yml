@@ -30,11 +30,6 @@ jobs:
       - name: Install Android platform
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Restore stable test signing key
-        run: |
-          mkdir -p android-wrapper/signing
-          base64 --decode android-wrapper/signing/skorzeka-debug.keystore.b64 > android-wrapper/signing/skorzeka-debug.keystore
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
