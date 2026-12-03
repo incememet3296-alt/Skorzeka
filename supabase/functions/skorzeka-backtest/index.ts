@@ -91,14 +91,19 @@ Deno.serve(async(req:Request)=>{
   if(req.method!=="POST")return json({error:"Yalnızca POST kabul edilir."},405);
   const url=Deno.env.get("SUPABASE_URL")||"",anon=Deno.env.get("SUPABASE_ANON_KEY")||"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
   if(!url||!anon||!service)return json({error:"Sunucu yapılandırması eksik."},500);
-  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
-  if(!token)return json({error:"Oturum açmanız gerekiyor."},401);
-  const auth=createClient(url,anon,{auth:{persistSession:false},global:{headers:{Authorization:"Bearer "+token}}});
-  const {data:userData,error:authError}=await auth.auth.getUser(token);
-  if(authError||!userData.user)return json({error:"Oturum doğrulanamadı."},401);
   const db=createClient(url,service,{auth:{persistSession:false}});
-  const {data:isAdmin,error:adminError}=await auth.rpc("is_skorzeka_admin");
-  if(adminError||isAdmin!==true)return json({error:"Bu geriye dönük test yalnızca yöneticilere açıktır."},403);
+  const suppliedCronSecret=req.headers.get("x-cron-secret")||"";
+  let cronAuthorized=false;
+  if(suppliedCronSecret){const {data:verified}=await db.rpc("skorzeka_verify_cron_secret",{p_secret:suppliedCronSecret});cronAuthorized=verified===true;}
+  if(!cronAuthorized){
+    const token=(req.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+    if(!token)return json({error:"Oturum açmanız gerekiyor."},401);
+    const auth=createClient(url,anon,{auth:{persistSession:false},global:{headers:{Authorization:"Bearer "+token}}});
+    const {data:userData,error:authError}=await auth.auth.getUser(token);
+    if(authError||!userData.user)return json({error:"Oturum doğrulanamadı."},401);
+    const {data:isAdmin,error:adminError}=await auth.rpc("is_skorzeka_admin");
+    if(adminError||isAdmin!==true)return json({error:"Bu geriye dönük test yalnızca yöneticilere açıktır."},403);
+  }
   let body:any={};try{body=await req.json();}catch{}
   const from=body.from?new Date(body.from):new Date(Date.now()-180*86400000);
   const to=body.to?new Date(body.to):new Date();
