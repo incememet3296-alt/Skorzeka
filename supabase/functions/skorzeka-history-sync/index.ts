@@ -95,13 +95,50 @@ Deno.serve(async(req:Request)=>{
   kickoff_at:m.kickoff_at,status:m.status,home_score:m.home_score,away_score:m.away_score,
   source_payload:m.source_payload
  })).filter(m=>m.home_team_id&&m.away_team_id&&m.home_team_id!==m.away_team_id);
- let saved=0;
- for(const batch of chunks(rows,150)){
+ const matchKey=(m:any)=>[m.league_id,new Date(m.kickoff_at).toISOString().slice(0,10),m.home_team_id,m.away_team_id].join("|");
+ const existingByKey=new Map<string,any>();
+ const byLeague=new Map<string,any[]>();
+ for(const row of rows){if(!byLeague.has(row.league_id))byLeague.set(row.league_id,[]);byLeague.get(row.league_id)!.push(row);}
+ for(const [leagueId,leagueRows] of byLeague){
+  const times=leagueRows.map(row=>new Date(row.kickoff_at).getTime());
+  const startDate=new Date(Math.min(...times)-86400000).toISOString();
+  const endDate=new Date(Math.max(...times)+86400000).toISOString();
+  const {data,error}=await db.from("matches")
+   .select("id,external_id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,source_payload")
+   .eq("league_id",leagueId).gte("kickoff_at",startDate).lte("kickoff_at",endDate).range(0,9999);
+  if(error)return json({error:"Tarihsel eşleşme kayıtları okunamadı: "+error.message},500);
+  for(const existing of data||[])existingByKey.set(matchKey(existing),existing);
+ }
+ const updates:any[]=[],inserts:any[]=[];
+ for(const row of rows){
+  const existing=existingByKey.get(matchKey(row));
+  if(!existing){inserts.push(row);continue;}
+  const existingSource=existing.source_payload?.source;
+  const keepExistingProvider=existingSource==="openfoot"||existingSource==="openligadb"||existingSource==="openmatchday";
+  updates.push({
+   id:existing.id,external_id:existing.external_id,league_id:row.league_id,
+   home_team_id:row.home_team_id,away_team_id:row.away_team_id,
+   kickoff_at:keepExistingProvider?existing.kickoff_at:row.kickoff_at,
+   status:existing.status==="finished"?"finished":row.status,
+   home_score:existing.home_score??row.home_score,
+   away_score:existing.away_score??row.away_score,
+   source_payload:keepExistingProvider
+    ? {...existing.source_payload,historical_archive_checked_at:new Date().toISOString()}
+    : row.source_payload
+  });
+ }
+ let inserted=0,updated=0;
+ for(const batch of chunks(updates,100)){
+  const {error}=await db.from("matches").upsert(batch,{onConflict:"id"});
+  if(error)return json({error:"Mevcut tarihsel maçlar güncellenemedi: "+error.message},500);
+  updated+=batch.length;
+ }
+ for(const batch of chunks(inserts,100)){
   const {data,error}=await db.from("matches").upsert(batch,{onConflict:"external_id"}).select("id");
   if(error)return json({error:"Tarihsel maçlar kaydedilemedi: "+error.message},500);
-  saved+=data?.length||0;
+  inserted+=data?.length||0;
  }
  const status=errors.length?"partial":"success";
- await db.from("data_sync_runs").insert({source:"openfootball_history",status,finished_at:new Date().toISOString(),events_seen:pending.length,events_inserted:saved,events_updated:0,details:{season,diagnostics,errors,source_note:"OpenFootball football.json CC0-1.0 public-domain archive; scores only, historical kickoff time stored at 12:00 UTC because timezone was not consistently supplied."},error_message:errors.length?errors.join(" | ").slice(0,2000):null});
- return json({ok:errors.length===0,season,seen:pending.length,saved,teams_added:teamRows.size,diagnostics,errors});
+ await db.from("data_sync_runs").insert({source:"openfootball_history",status,finished_at:new Date().toISOString(),events_seen:rows.length,events_inserted:inserted,events_updated:updated,details:{season,diagnostics,errors,source_note:"OpenFootball football.json CC0-1.0 public-domain archive; scores only, historical kickoff time stored at 12:00 UTC because timezone was not consistently supplied."},error_message:errors.length?errors.join(" | ").slice(0,2000):null});
+ return json({ok:errors.length===0,season,seen:rows.length,saved:inserted+updated,inserted,updated,teams_added:teamRows.size,diagnostics,errors});
 });
