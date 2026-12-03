@@ -137,10 +137,9 @@ function AdminDashboard({ data, loading, error, onRefresh }) {
         <Metric label="Gelecek fikstür" value={formatAdminNumber(data?.matches_upcoming)} note="Başlama zamanı henüz gelmemiş" icon={CalendarDays} tone="blue"/>
       </div>
       <div className="admin-data-sync">
-        <Database size={16}/>
-        <span>Son veri senkronizasyonu: <b>{data?.last_sync?.source || "—"}</b></span>
-        <Badge tone={data?.last_sync?.status === "success" ? "neutral" : "amber"}>{data?.last_sync?.status || "BİLİNMİYOR"}</Badge>
-        <small>{data?.last_sync?.finished_at ? new Date(data.last_sync.finished_at).toLocaleString("tr-TR") : "—"}</small>
+        <div><Database size={16}/><span>Fikstür ve istatistik kaynağı <b>{data?.last_sync?.source || "—"}</b></span><Badge tone={data?.last_sync?.status === "success" ? "neutral" : "amber"}>{data?.last_sync?.status || "BİLİNMİYOR"}</Badge><small>{data?.last_sync?.finished_at ? new Date(data.last_sync.finished_at).toLocaleString("tr-TR") : "—"}</small></div>
+        <div><Radio size={16}/><span>Canlı skor kaynağı <b>{data?.last_live_sync?.source || "—"}</b></span><Badge tone={data?.last_live_sync?.status === "success" ? "neutral" : "amber"}>{data?.last_live_sync?.status || "BİLİNMİYOR"}</Badge><small>{data?.last_live_sync?.finished_at ? new Date(data.last_live_sync.finished_at).toLocaleString("tr-TR") : "—"}</small></div>
+        <div><Database size={16}/><span>Geçmiş sezon arşivi <b>{data?.last_history_sync?.source || "—"}</b></span><Badge tone={data?.last_history_sync?.status === "success" ? "neutral" : "amber"}>{data?.last_history_sync?.status || "BİLİNMİYOR"}</Badge><small>{data?.last_history_sync?.finished_at ? new Date(data.last_history_sync.finished_at).toLocaleString("tr-TR") : "—"}</small></div>
       </div>
       <div className="admin-chart-grid">
         <MiniBars title="Günlük yeni kayıt" items={data?.daily_signups || []}/>
