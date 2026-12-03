@@ -1,0 +1,192 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json"
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: cors });
+
+function poisson(lambda: number, k: number): number {
+  let fact = 1;
+  for (let i = 2; i <= k; i++) fact *= i;
+  return Math.exp(-lambda) * Math.pow(lambda, k) / fact;
+}
+function weightedAverage(rows: any[], teamId: string) {
+  let gf = 0, ga = 0, weightSum = 0;
+  rows.forEach((m, i) => {
+    const weight = Math.pow(0.88, i);
+    const home = m.home_team_id === teamId;
+    gf += Number(home ? m.home_score : m.away_score) * weight;
+    ga += Number(home ? m.away_score : m.home_score) * weight;
+    weightSum += weight;
+  });
+  return { gf: gf / Math.max(weightSum, 0.0001), ga: ga / Math.max(weightSum, 0.0001), n: rows.length };
+}
+function getElo(teamId: string, matches: any[], homeAdvantage = 55) {
+  const ratings: Record<string, number> = {};
+  const ordered = [...matches].sort((a,b) => new Date(a.kickoff_at).getTime() - new Date(b.kickoff_at).getTime());
+  for (const m of ordered) {
+    const h = m.home_team_id, a = m.away_team_id;
+    if (ratings[h] === undefined) ratings[h] = 1500;
+    if (ratings[a] === undefined) ratings[a] = 1500;
+    const rh = ratings[h] + homeAdvantage, ra = ratings[a];
+    const expected = 1 / (1 + Math.pow(10, (ra - rh) / 400));
+    const actual = Number(m.home_score) > Number(m.away_score) ? 1 : Number(m.home_score) === Number(m.away_score) ? 0.5 : 0;
+    const k = 20;
+    ratings[h] += k * (actual - expected);
+    ratings[a] -= k * (actual - expected);
+  }
+  return ratings[teamId] ?? 1500;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Yalnızca POST kabul edilir." }, 405);
+
+  const url = Deno.env.get("SUPABASE_URL") || "";
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!url || !anon || !service) return json({ error: "Sunucu yapılandırması eksik." }, 500);
+
+  const db = createClient(url, service, { auth: { persistSession: false } });
+  const suppliedCronSecret = req.headers.get("x-cron-secret") || "";
+  let cronRequest = false;
+  if (suppliedCronSecret) {
+    const { data: verified } = await db.rpc("skorzeka_verify_cron_secret", { p_secret: suppliedCronSecret });
+    cronRequest = verified === true;
+  }
+  if (!cronRequest) {
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    if (!token) return json({ error: "Oturum açmanız gerekiyor." }, 401);
+    const authClient = createClient(url, anon, { auth: { persistSession: false }, global: { headers: { Authorization: "Bearer " + token } } });
+    const { data: userData, error: authError } = await authClient.auth.getUser(token);
+    if (authError || !userData.user) return json({ error: "Oturum doğrulanamadı." }, 401);
+  }
+  let body: any;
+  try { body = await req.json(); } catch { return json({ error: "Geçersiz istek gövdesi." }, 400); }
+  const matchId = String(body.match_id || "");
+  if (!matchId) return json({ error: "Analiz edilecek maç seçilmedi." }, 400);
+
+  const { data: match, error: matchError } = await db.from("matches").select("*").eq("id", matchId).maybeSingle();
+  if (matchError || !match) return json({ error: "Maç bulunamadı." }, 404);
+  if (match.status === "finished") return json({ error: "Bu karşılaşma tamamlandı. Maç sonrası değerlendirme bölümünü kullanın." }, 409);
+
+  const { data: teams, error: teamsError } = await db.from("teams").select("id,name").in("id", [match.home_team_id, match.away_team_id]);
+  if (teamsError) return json({ error: "Takım bilgileri alınamadı." }, 500);
+  const homeTeam = (teams || []).find((t: any) => t.id === match.home_team_id);
+  const awayTeam = (teams || []).find((t: any) => t.id === match.away_team_id);
+  if (!homeTeam || !awayTeam) return json({ error: "Maçın takım kayıtları eksik." }, 422);
+
+  const { data: homeRows, error: homeError } = await db.from("matches").select("id,home_team_id,away_team_id,home_score,away_score,kickoff_at,league_id").or("home_team_id.eq." + match.home_team_id + ",away_team_id.eq." + match.home_team_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(20);
+  const { data: awayRows, error: awayError } = await db.from("matches").select("id,home_team_id,away_team_id,home_score,away_score,kickoff_at,league_id").or("home_team_id.eq." + match.away_team_id + ",away_team_id.eq." + match.away_team_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(20);
+  if (homeError || awayError) return json({ error: "Takım geçmişi alınamadı." }, 500);
+
+  const homeHistory = (homeRows || []).slice(0, 12);
+  const awayHistory = (awayRows || []).slice(0, 12);
+  if (homeHistory.length < 4 || awayHistory.length < 4) {
+    return json({
+      error: "Güvenilir analiz için iki takımın da en az 4 tamamlanmış geçmiş maçı gerekiyor.",
+      code: "insufficient_history",
+      required_per_team: 4,
+      available: { home: homeHistory.length, away: awayHistory.length },
+      hint: "Geçmiş sezon sonuçları ve fikstür verileri yüklendiğinde bu maç yeniden analiz edilebilir."
+    }, 422);
+  }
+
+  let baselineRows: any[] = [];
+  if (match.league_id) {
+    const { data } = await db.from("matches").select("home_score,away_score,home_team_id,away_team_id,kickoff_at").eq("league_id", match.league_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(250);
+    baselineRows = data || [];
+  }
+  if (baselineRows.length < 10) baselineRows = [...homeHistory, ...awayHistory];
+  const avg = (values: number[]) => values.reduce((a,b) => a+b, 0) / Math.max(values.length, 1);
+  const leagueHome = avg(baselineRows.map(m => Number(m.home_score)));
+  const leagueAway = avg(baselineRows.map(m => Number(m.away_score)));
+  const h = weightedAverage(homeHistory, match.home_team_id);
+  const a = weightedAverage(awayHistory, match.away_team_id);
+  const shrink = (value: number, baseline: number, n: number) => (value * Math.min(n / 10, 0.8)) + baseline * (1 - Math.min(n / 10, 0.8));
+  const hGF = shrink(h.gf, leagueHome, h.n), hGA = shrink(h.ga, leagueAway, h.n);
+  const aGF = shrink(a.gf, leagueAway, a.n), aGA = shrink(a.ga, leagueHome, a.n);
+  const lambdaHome = Math.max(0.15, Math.min(4.5, leagueHome * (hGF / Math.max(leagueHome, 0.25)) * (aGA / Math.max(leagueHome, 0.25))));
+  const lambdaAway = Math.max(0.15, Math.min(4.5, leagueAway * (aGF / Math.max(leagueAway, 0.25)) * (hGA / Math.max(leagueAway, 0.25))));
+
+  const matrix: number[][] = [];
+  let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0;
+  for (let hg = 0; hg <= 10; hg++) {
+    matrix[hg] = [];
+    for (let ag = 0; ag <= 10; ag++) {
+      let p = poisson(lambdaHome, hg) * poisson(lambdaAway, ag);
+      const rho = -0.06;
+      if (hg === 0 && ag === 0) p *= (1 - lambdaHome * lambdaAway * rho);
+      else if (hg === 0 && ag === 1) p *= (1 + lambdaHome * rho);
+      else if (hg === 1 && ag === 0) p *= (1 + lambdaAway * rho);
+      else if (hg === 1 && ag === 1) p *= (1 - rho);
+      matrix[hg][ag] = Math.max(0, p);
+      total += matrix[hg][ag];
+    }
+  }
+  for (let hg = 0; hg <= 10; hg++) for (let ag = 0; ag <= 10; ag++) {
+    const p = matrix[hg][ag] / total;
+    if (hg > ag) homeWin += p; else if (hg === ag) draw += p; else awayWin += p;
+    if (hg + ag >= 3) over25 += p;
+    if (hg > 0 && ag > 0) btts += p;
+  }
+
+  const allHistory = [...new Map([...homeHistory, ...awayHistory].map(m => [m.id, m])).values()];
+  const eloHome = getElo(match.home_team_id, allHistory);
+  const eloAway = getElo(match.away_team_id, allHistory);
+  const eloExpected = 1 / (1 + Math.pow(10, (eloAway - (eloHome + 55)) / 400));
+  const eloDraw = draw;
+  const modelHome = homeWin * 0.82 + (1 - eloDraw) * eloExpected * 0.18;
+  const modelAway = awayWin * 0.82 + (1 - eloDraw) * (1 - eloExpected) * 0.18;
+  const modelDraw = draw;
+  const norm = modelHome + modelDraw + modelAway;
+  const probabilities = {
+    home_win: Number((modelHome / norm * 100).toFixed(1)),
+    draw: Number((modelDraw / norm * 100).toFixed(1)),
+    away_win: Number((modelAway / norm * 100).toFixed(1)),
+    over_2_5: Number((over25 * 100).toFixed(1)),
+    under_2_5: Number(((1 - over25) * 100).toFixed(1)),
+    btts_yes: Number((btts * 100).toFixed(1)),
+    btts_no: Number(((1 - btts) * 100).toFixed(1))
+  };
+  const scores: any[] = [];
+  for (let hg = 0; hg <= 7; hg++) for (let ag = 0; ag <= 7; ag++) scores.push({ score: hg + "-" + ag, probability: Number((matrix[hg][ag] / total * 100).toFixed(2)) });
+  scores.sort((x,y) => y.probability - x.probability);
+  const confidence = Math.round(Math.min(80, 30 + Math.min(h.n, a.n) * 2.5 + Math.min(baselineRows.length, 100) * 0.1));
+  const summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
+  const metrics = {
+    expected_goals: { home: Number(lambdaHome.toFixed(2)), away: Number(lambdaAway.toFixed(2)) },
+    recent_form: { home: { matches: h.n, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: a.n, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
+    elo: { home: Math.round(eloHome), away: Math.round(eloAway) },
+    top_scores: scores.slice(0, 5),
+    league_sample: baselineRows.length,
+    model_note: "Poisson + Dixon-Coles low-score adjustment + Elo blend. Probabilities are estimates, not guarantees."
+  };
+  const { data: run, error: runError } = await db.from("analysis_runs").insert({
+    match_id: match.id, model_name: "Skorzeka Poisson-DC-Elo v1", analysis_type: "pre_match",
+    summary, probabilities, metrics, confidence, status: "completed"
+  }).select("id,created_at").single();
+  if (runError || !run) return json({ error: "Analiz kaydedilemedi: " + (runError?.message || "bilinmeyen hata") }, 500);
+
+  const predictions = [
+    { match_id: match.id, analysis_run_id: run.id, market: "1x2", selection: "home", probability: probabilities.home_win },
+    { match_id: match.id, analysis_run_id: run.id, market: "1x2", selection: "draw", probability: probabilities.draw },
+    { match_id: match.id, analysis_run_id: run.id, market: "1x2", selection: "away", probability: probabilities.away_win },
+    { match_id: match.id, analysis_run_id: run.id, market: "total_goals", selection: "over_2_5", probability: probabilities.over_2_5 },
+    { match_id: match.id, analysis_run_id: run.id, market: "total_goals", selection: "under_2_5", probability: probabilities.under_2_5 },
+    { match_id: match.id, analysis_run_id: run.id, market: "btts", selection: "yes", probability: probabilities.btts_yes },
+    { match_id: match.id, analysis_run_id: run.id, market: "btts", selection: "no", probability: probabilities.btts_no }
+  ];
+  const { error: predictionError } = await db.from("predictions").insert(predictions);
+  if (predictionError) return json({ error: "Analiz oluşturuldu ancak tahmin arşivine yazılamadı: " + predictionError.message, analysis_id: run.id }, 500);
+
+  return json({
+    analysis_id: run.id, created_at: run.created_at, match: { id: match.id, home: homeTeam.name, away: awayTeam.name },
+    probabilities, metrics, confidence, summary
+  });
+});
