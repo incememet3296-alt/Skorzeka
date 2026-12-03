@@ -118,6 +118,8 @@ function App() {
     setReport({ home: home.trim(), away: away.trim(), competition: competition.trim(), date: matchDate });
   };
 
+  if (authLoading) return <div className="auth-loading"><div className="brand-logo"><Activity size={22}/></div><span>Skorzeka hazırlanıyor...</span></div>;
+  if (!session) return <AuthScreen />;
   return <div className="app">
     <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
       <div className="brand"><div className="brand-logo"><Activity size={22}/></div><div><b>SKOR<span>ZEKA</span></b><small>FOOTBALL INTELLIGENCE</small></div><button className="close-mobile" onClick={() => setMobileOpen(false)}><X size={19}/></button></div>
