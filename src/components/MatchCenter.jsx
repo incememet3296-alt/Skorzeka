@@ -15,6 +15,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
   const [syncMessage, setSyncMessage] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [providerKey, setProviderKey] = useState("");
   const [dateFilter, setDateFilter] = useState("");
   const [reports, setReports] = useState({});
   const [analyzing, setAnalyzing] = useState("");
@@ -62,16 +63,17 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     finally { setRefreshing(false); }
   }
 
-  async function syncFixtures() {
+  async function syncFixtures(openFootKeyValue = "") {
     setSyncing(true); setSyncMessage(""); setError("");
     try {
-      const { data, error: invokeError } = await supabase.functions.invoke("skorzeka-sync", { body: {} });
+      const { data, error: invokeError } = await supabase.functions.invoke("skorzeka-sync", { body: openFootKeyValue.trim() ? { openfoot_api_key: openFootKeyValue.trim() } : {} });
       if (invokeError) {
         let message = invokeError.message || "Maç senkronizasyonu başarısız.";
         try { const detail = await invokeError.context.json(); message = detail.error || detail.message || message; } catch {}
         throw new Error(message);
       }
       setSyncMessage(data?.message || "Maç verileri güncellendi.");
+      if (openFootKeyValue.trim()) setProviderKey("");
       await loadMatches();
     } catch (e) {
       setError(e.message || "Maç verileri alınamadı.");
@@ -119,6 +121,10 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
 
     {syncMessage && <div className="mc-notice success"><CheckCircle2 size={17}/><span>{syncMessage}</span></div>}
     {error && <div className="mc-notice error"><AlertCircle size={17}/><span>{error}</span></div>}
+    {isAdmin && <section className="mc-provider-config">
+      <div><b>Daha geniş lig kapsamı</b><small>OpenFoot ücretsiz Starter anahtarını ekleyerek Türkiye Süper Lig ve desteklenen diğer liglerin sezon fikstürlerini yükleyebilirsin. <a href="https://openfootapi.com/pricing" target="_blank" rel="noreferrer">Ücretsiz anahtar al</a></small><small className="mc-key-security">Anahtar, Supabase'in şifreli kasasında saklanır; GitHub'a veya tarayıcı hafızasına yazılmaz.</small></div>
+      <div className="mc-provider-controls"><input type="password" autoComplete="off" value={providerKey} onChange={e => setProviderKey(e.target.value)} placeholder="of_live_... ücretsiz API anahtarı"/><button className="mc-secondary" onClick={() => syncFixtures(providerKey)} disabled={syncing || !providerKey.trim()}>{syncing ? "Yükleniyor..." : "Anahtarı kaydet ve yükle"}</button></div>
+    </section>}
     <div className="mc-toolbar">
       <label className="mc-search"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Takım veya lig ara..."/></label>
       <label className="mc-date"><CalendarDays size={15}/><input type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)}/></label>
