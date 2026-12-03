@@ -232,6 +232,12 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                 <div><small>2 · {match.away?.name}</small><b>%{report.probabilities.away_win}</b></div>
               </div>
               <div className="mc-report-extra"><span>2,5 Üst <b>%{report.probabilities.over_2_5}</b></span><span>Karşılıklı gol <b>%{report.probabilities.btts_yes}</b></span><span>Model gol tahmini <b>{report.metrics.expected_goals.home} - {report.metrics.expected_goals.away}</b></span></div>
+              {report.metrics.match_statistics && <div className="mc-report-extra">
+                <span>Şut <b>{report.metrics.match_statistics.home.shots ?? "—"} / {report.metrics.match_statistics.away.shots ?? "—"}</b></span>
+                <span>İsabetli şut <b>{report.metrics.match_statistics.home.shots_on_target ?? "—"} / {report.metrics.match_statistics.away.shots_on_target ?? "—"}</b></span>
+                <span>Korner <b>{report.metrics.match_statistics.home.corners ?? "—"} / {report.metrics.match_statistics.away.corners ?? "—"}</b></span>
+                <span>İstatistikli maç <b>{report.metrics.match_statistics.home.matches_with_statistics} / {report.metrics.match_statistics.away.matches_with_statistics}</b></span>
+              </div>}
               <div className="mc-top-scores">En olası skorlar: {(report.metrics.top_scores || []).slice(0,3).map(s => s.score + " (%" + s.probability + ")").join(" · ")}</div>
               <small className="mc-model-note">Poisson + Dixon–Coles + genel Elo. Gol tahmini sağlayıcı xG verisi değildir; tüm olasılıklar aynı skor dağılımından hesaplanır.</small>
             </>}
