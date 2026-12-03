@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "./lib/supabase";
 import {
   Activity, ArrowUpRight, BarChart3, Bell, CalendarDays, ChevronDown,
   ChevronRight, CircleHelp, Clock3, Database, Filter, Gauge, Goal,
@@ -42,7 +43,62 @@ function Empty({ icon: Icon = Database, title, desc, label = "VERİ BAĞLANTISI 
 function Section({ eyebrow, title, action }) {
   return <div className="section-head"><div><span className="eyebrow">{eyebrow}</span><h2>{title}</h2></div>{action}</div>;
 }
+
+function AuthScreen() {
+  const [mode, setMode] = useState("signup");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setError(""); setMessage("");
+    try {
+      if (mode === "signup") {
+        const { data, error } = await supabase.auth.signUp({ email: email.trim().toLowerCase(), password, options: { data: { display_name: name.trim() } } });
+        if (error) throw error;
+        if (data.session) setMessage("Hesabın oluşturuldu. Skorzeka'ya giriş yapılıyor...");
+        else setMessage("Kayıt başarılı. E-posta adresine gelen doğrulama bağlantısına tıkla; ardından giriş yapabilirsin.");
+      } else if (mode === "login") {
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: window.location.origin });
+        if (error) throw error;
+        setMessage("Şifre yenileme bağlantısı e-posta adresine gönderildi.");
+      }
+    } catch (err) { setError(err.message || "İşlem tamamlanamadı."); }
+    finally { setBusy(false); }
+  };
+  return <div className="auth-screen"><div className="auth-glow auth-glow-a"/><div className="auth-glow auth-glow-b"/>
+    <div className="auth-card"><div className="auth-brand"><div className="brand-logo"><Activity size={23}/></div><div><b>SKOR<span>ZEKA</span></b><small>FOOTBALL INTELLIGENCE</small></div></div>
+      <div className="auth-kicker"><span className="pulse"/> FUTBOL ANALİZ PLATFORMU</div>
+      <h1>{mode === "signup" ? "Hesabını oluştur." : mode === "login" ? "Tekrar hoş geldin." : "Şifreni yenile."}</h1>
+      <p className="auth-subtitle">{mode === "signup" ? "Maç analizlerini kaydetmek ve kişisel çalışma alanını oluşturmak için kayıt ol." : mode === "login" ? "Skorzeka çalışma alanına güvenli şekilde giriş yap." : "Kayıtlı e-posta adresini yaz; sana yenileme bağlantısı gönderelim."}</p>
+      <form onSubmit={submit} className="auth-form">
+        {mode === "signup" && <label>AD SOYAD<input value={name} onChange={e=>setName(e.target.value)} placeholder="Adın ve soyadın" required autoComplete="name"/></label>}
+        <label>E-POSTA<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="ornek@eposta.com" required autoComplete="email"/></label>
+        {mode !== "reset" && <label>ŞİFRE<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="En az 6 karakter" minLength={6} required autoComplete={mode === "signup" ? "new-password" : "current-password"}/></label>}
+        {mode === "login" && <button type="button" className="auth-text-link forgot" onClick={()=>{setMode("reset");setError("");setMessage("");}}>Şifremi unuttum</button>}
+        {error && <div className="auth-alert error">{error}</div>}
+        {message && <div className="auth-alert success">{message}</div>}
+        <button className="btn-primary auth-submit" type="submit" disabled={busy}>{busy ? "İşleniyor..." : mode === "signup" ? "Hesap oluştur" : mode === "login" ? "Giriş yap" : "Yenileme bağlantısı gönder"} <ArrowUpRight size={16}/></button>
+      </form>
+      <div className="auth-switch">{mode === "signup" ? <>Zaten hesabın var mı? <button onClick={()=>{setMode("login");setError("");setMessage("");}}>Giriş yap</button></> : mode === "login" ? <>Henüz hesabın yok mu? <button onClick={()=>{setMode("signup");setError("");setMessage("");}}>Kayıt ol</button></> : <>Giriş ekranına dön <button onClick={()=>{setMode("login");setError("");setMessage("");}}>Giriş yap</button></>}</div>
+      <div className="auth-security"><ShieldCheck size={15}/> Hesap güvenliği Supabase tarafından korunur.</div>
+    </div>
+  </div>;
+}
+
 function App() {
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthLoading(false); });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    return () => listener.subscription.unsubscribe();
+  }, []);
   const [active, setActive] = useState("overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -71,7 +127,7 @@ function App() {
     </aside>
     {mobileOpen && <button className="scrim" aria-label="Menüyü kapat" onClick={() => setMobileOpen(false)}/>}
     <main className="main">
-      <header className="topbar"><div className="top-left"><button className="menu-toggle" onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="crumb"><span>Skorzeka</span><ChevronRight size={14}/><b>{current}</b></div></div><div className="top-right"><div className="connection"><i/> Sistem ön izlemesi</div><button className="top-icon" aria-label="Bildirimler"><Bell size={18}/><i/></button><div className="top-profile">SZ</div></div></header>
+      <header className="topbar"><div className="top-left"><button className="menu-toggle" onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="crumb"><span>Skorzeka</span><ChevronRight size={14}/><b>{current}</b></div></div><div className="top-right"><div className="connection"><i/> Sistem ön izlemesi</div><button className="top-icon" aria-label="Bildirimler"><Bell size={18}/><i/></button><div className="top-profile" title={session.user.email}>SZ</div><button className="auth-logout" onClick={() => supabase.auth.signOut()}>Çıkış yap</button></div></header>
       <div className="content">
         {active === "overview" && <>
           <div className="hero"><div><div className="hero-kicker"><span className="pulse"/> FUTBOL ANALİZ PLATFORMU <span className="hero-version">BETA / 0.3</span></div><h1>Futbolu verilerle<br/><em>analiz et.</em></h1><p>Her maçın istatistiklerini, olasılıklarını ve performansını tek merkezden incele.</p><div className="hero-actions"><button className="btn-primary" onClick={() => go("prematch")}><ScanSearch size={16}/> Yeni maç analizi <ArrowUpRight size={15}/></button><button className="btn-secondary" onClick={() => go("insights")}>Analiz metodolojisi <ChevronRight size={15}/></button></div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orb-core"><Activity size={43}/></div><span className="orbit-node node-a"><Target size={16}/></span><span className="orbit-node node-b"><BarChart3 size={16}/></span><span className="orbit-node node-c"><Zap size={16}/></span><div className="art-caption"><span>ANALYTICS ENGINE</span><b>3-PHASE INTELLIGENCE</b></div></div></div>
