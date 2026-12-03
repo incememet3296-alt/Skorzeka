@@ -123,30 +123,41 @@ Deno.serve(async(req:Request)=>{
   const teamHistory=new Map<string,any[]>(),leagueHistory=new Map<string,any[]>(),elo:Record<string,number>={};
   const market:any={oneXTwo:[],total:[],btts:[]};
   let tested=0,skipped=0;
-  for(const m of matches){
-    const homeRows=teamHistory.get(m.home_team_id)||[],awayRows=teamHistory.get(m.away_team_id)||[];
-    const leagueRows=leagueHistory.get(m.league_id)||[];
-    const kickoff=new Date(m.kickoff_at).getTime();
-    if(kickoff>=from.getTime()&&kickoff<to.getTime()&&tested<limit){
-      const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,elo);
-      if(p){
-        const actual1=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
-        const one=addScore(null,[p.home,p.draw,p.away],actual1);
-        const actualTotal=Number(m.home_score)+Number(m.away_score)>=3?0:1;
-        const totalScore=addScore(null,[p.over,p.under],actualTotal);
-        const actualBtts=m.home_score>0&&m.away_score>0?0:1;
-        const bttsScore=addScore(null,[p.btts,p.noBtts],actualBtts);
-        market.oneXTwo.push({...one,reliability:[{p:p.home,y:actual1===0?1:0},{p:p.draw,y:actual1===1?1:0},{p:p.away,y:actual1===2?1:0}]});
-        market.total.push({...totalScore,reliability:[{p:p.over,y:actualTotal===0?1:0}]});
-        market.btts.push({...bttsScore,reliability:[{p:p.btts,y:actualBtts===0?1:0}]});
-        tested++;
-      }else skipped++;
+  // Process equal kickoff timestamps as one batch so matches from the same
+  // kickoff cannot leak into each other's pre-match history or league baseline.
+  for(let i=0;i<matches.length;){
+    const timestamp=matches[i].kickoff_at;
+    const batch:any[]=[];
+    while(i<matches.length&&matches[i].kickoff_at===timestamp){batch.push(matches[i]);i++;}
+    for(const m of batch){
+      const homeRows=teamHistory.get(m.home_team_id)||[],awayRows=teamHistory.get(m.away_team_id)||[];
+      const leagueRows=leagueHistory.get(m.league_id)||[];
+      const kickoff=new Date(m.kickoff_at).getTime();
+      if(kickoff>=from.getTime()&&kickoff<to.getTime()&&tested<limit){
+        const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,elo);
+        if(p){
+          const actual1=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
+          const one=addScore(null,[p.home,p.draw,p.away],actual1);
+          const actualTotal=Number(m.home_score)+Number(m.away_score)>=3?0:1;
+          const totalScore=addScore(null,[p.over,p.under],actualTotal);
+          const actualBtts=m.home_score>0&&m.away_score>0?0:1;
+          const bttsScore=addScore(null,[p.btts,p.noBtts],actualBtts);
+          market.oneXTwo.push({...one,reliability:[{p:p.home,y:actual1===0?1:0},{p:p.draw,y:actual1===1?1:0},{p:p.away,y:actual1===2?1:0}]});
+          market.total.push({...totalScore,reliability:[{p:p.over,y:actualTotal===0?1:0}]});
+          market.btts.push({...bttsScore,reliability:[{p:p.btts,y:actualBtts===0?1:0}]});
+          tested++;
+        }else skipped++;
+      }
     }
-    if(m.home_score!==null&&m.away_score!==null){
-      for(const id of [m.home_team_id,m.away_team_id]){if(!teamHistory.has(id))teamHistory.set(id,[]);}
-      teamHistory.get(m.home_team_id).push(m);teamHistory.get(m.away_team_id).push(m);
-      if(m.league_id){if(!leagueHistory.has(m.league_id))leagueHistory.set(m.league_id,[]);leagueHistory.get(m.league_id).push(m);}
-      updateElo(elo,m);
+    // Only after all forecasts at this exact kickoff have been produced do we
+    // add their final scores to team form, league averages and global Elo.
+    for(const m of batch){
+      if(m.home_score!==null&&m.away_score!==null){
+        for(const id of [m.home_team_id,m.away_team_id]){if(!teamHistory.has(id))teamHistory.set(id,[]);}
+        teamHistory.get(m.home_team_id).push(m);teamHistory.get(m.away_team_id).push(m);
+        if(m.league_id){if(!leagueHistory.has(m.league_id))leagueHistory.set(m.league_id,[]);leagueHistory.get(m.league_id).push(m);}
+        updateElo(elo,m);
+      }
     }
   }
   const summarize=(rows:any[])=>rows.length?{
