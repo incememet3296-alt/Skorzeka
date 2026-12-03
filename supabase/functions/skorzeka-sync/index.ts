@@ -1,0 +1,215 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json"
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+const norm = (s: string) => (s || "").toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const openFootLeague: Record<string,string> = {
+  comp_super_lig_tr: "Süper Lig",
+  comp_bundesliga_de: "Bundesliga",
+  comp_premier_league_eng: "Premier League",
+  comp_laliga_es: "La Liga",
+  comp_serie_a_it: "Serie A",
+  comp_ligue_1_fr: "Ligue 1",
+  comp_eredivisie_nl: "Eredivisie",
+  comp_primeira_liga_pt: "Primeira Liga"
+};
+const openLiga = [
+  { shortcut: "bl1", name: "Bundesliga", country: "Almanya" },
+  { shortcut: "pl", name: "Premier League", country: "İngiltere" },
+  { shortcut: "la1", name: "La Liga", country: "İspanya" },
+  { shortcut: "ucl", name: "UEFA Champions League", country: "Avrupa" }
+];
+const chunks = <T>(items: T[], size: number) => {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+};
+
+async function settlePredictions(db: any, matchRows: any[]) {
+  const completed = matchRows.filter(m => m.status === "finished" && m.home_score !== null && m.away_score !== null);
+  if (!completed.length) return;
+  const ids = completed.map(m => m.id);
+  const { data: pending } = await db.from("predictions").select("id,match_id,market,selection").in("match_id", ids).is("result", null);
+  const results = new Map(completed.map(m => [m.id, m]));
+  const won: string[] = [], lost: string[] = [];
+  for (const p of pending || []) {
+    const m = results.get(p.match_id);
+    if (!m) continue;
+    const hs = Number(m.home_score), as = Number(m.away_score);
+    let outcome: boolean | null = null;
+    if (p.market === "1x2") outcome = p.selection === "home" ? hs > as : p.selection === "draw" ? hs === as : hs < as;
+    if (p.market === "total_goals") outcome = p.selection === "over_2_5" ? hs + as >= 3 : hs + as < 3;
+    if (p.market === "btts") outcome = p.selection === "yes" ? hs > 0 && as > 0 : hs === 0 || as === 0;
+    if (outcome === true) won.push(p.id);
+    if (outcome === false) lost.push(p.id);
+  }
+  if (won.length) await db.from("predictions").update({ result: "won" }).in("id", won);
+  if (lost.length) await db.from("predictions").update({ result: "lost" }).in("id", lost);
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Yalnızca POST kabul edilir." }, 405);
+  const url = Deno.env.get("SUPABASE_URL") || "";
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!url || !anon || !service) return json({ error: "Sunucu yapılandırması eksik." }, 500);
+  const db = createClient(url, service, { auth: { persistSession: false } });
+  const suppliedCronSecret = req.headers.get("x-cron-secret") || "";
+  let cronRequest = false;
+  if (suppliedCronSecret) {
+    const { data: verified } = await db.rpc("skorzeka_verify_cron_secret", { p_secret: suppliedCronSecret });
+    cronRequest = verified === true;
+  }
+  if (!cronRequest) {
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!token) return json({ error: "Oturum açmanız gerekiyor." }, 401);
+    const authClient = createClient(url, anon, { auth: { persistSession: false }, global: { headers: { Authorization: "Bearer " + token } } });
+    const { data, error } = await authClient.auth.getUser(token);
+    if (error || !data.user) return json({ error: "Oturum doğrulanamadı." }, 401);
+    if (data.user.app_metadata?.role !== "admin") return json({ error: "Bu işlem yalnızca yöneticilere açıktır." }, 403);
+  }
+
+  const source = Deno.env.get("OPENFOOT_API_KEY") ? "openfoot" : "openligadb";
+  const { data: syncRow, error: logError } = await db.from("data_sync_runs").insert({ source, status: "running" }).select("id").single();
+  if (logError || !syncRow) return json({ error: "Senkronizasyon kaydı açılamadı: " + (logError?.message || "unknown") }, 500);
+  let seen = 0, inserted = 0, updated = 0;
+  const errors: string[] = [];
+  const teamRows = new Map<string, any>();
+  const pendingMatches: any[] = [];
+  try {
+    const { data: leagues, error: leagueError } = await db.from("leagues").select("id,name,country,season").eq("is_active", true);
+    if (leagueError) throw new Error("Lig kayıtları alınamadı: " + leagueError.message);
+    const leagueByName = new Map((leagues || []).map((l: any) => [norm(l.name), l]));
+
+    function addFixture(item: any, provider: string, leagueName: string, country: string, home: any, away: any, kickoff: string, status: string, hs: number | null, as: number | null, externalId: string, leagueId: string | null) {
+      if (!home?.name || !away?.name || !kickoff || !externalId) return;
+      const homeExt = provider + ":team:" + String(home.id || norm(home.name));
+      const awayExt = provider + ":team:" + String(away.id || norm(away.name));
+      if (!teamRows.has(homeExt)) teamRows.set(homeExt, { external_id: homeExt, name: home.name, country: home.country || country || null, logo_url: home.logo || null });
+      if (!teamRows.has(awayExt)) teamRows.set(awayExt, { external_id: awayExt, name: away.name, country: away.country || country || null, logo_url: away.logo || null });
+      pendingMatches.push({
+        external_id: externalId, league_id: leagueId, home_external_id: homeExt, away_external_id: awayExt,
+        kickoff_at: kickoff, status, home_score: hs, away_score: as,
+        source_payload: { source: provider, competition: leagueName, raw: item, synced_at: new Date().toISOString() }
+      });
+    }
+
+    const openFootKey = Deno.env.get("OPENFOOT_API_KEY");
+    if (openFootKey) {
+      const today = new Date();
+      for (let offset = -2; offset <= 10; offset++) {
+        const day = new Date(today);
+        day.setUTCDate(today.getUTCDate() + offset);
+        const date = day.toISOString().slice(0,10);
+        const response = await fetch("https://openfootapi.com/v1/matches?date=" + date, { headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey } });
+        if (!response.ok) {
+          errors.push("OpenFoot " + date + ": HTTP " + response.status);
+          continue;
+        }
+        const payload = await response.json();
+        for (const m of payload.data || []) {
+          seen++;
+          const leagueName = openFootLeague[m.competitionId] || m.competition?.name || "";
+          const localLeague = leagueByName.get(norm(leagueName));
+          const home = m.homeTeam || {}, away = m.awayTeam || {};
+          const rawStatus = String(m.status || "scheduled").toLowerCase();
+          const status = rawStatus === "finished" ? "finished" : rawStatus === "postponed" ? "postponed" : rawStatus === "cancelled" ? "cancelled" : rawStatus === "live" ? "live" : "scheduled";
+          const hs = Number.isInteger(m.homeScore) ? m.homeScore : Number.isInteger(m.score?.home) ? m.score.home : null;
+          const as = Number.isInteger(m.awayScore) ? m.awayScore : Number.isInteger(m.score?.away) ? m.score.away : null;
+          addFixture(m, "openfoot", leagueName, localLeague?.country || "", { id:home.id, name:home.name, logo:home.logoUrl }, { id:away.id, name:away.name, logo:away.logoUrl }, m.kickoffAt, status, hs, as, "openfoot:" + m.id, localLeague?.id || null);
+        }
+      }
+    } else {
+      for (const leagueSource of openLiga) {
+        const response = await fetch("https://api.openligadb.de/getmatchdata/" + leagueSource.shortcut + "/2026", { headers: { "Accept": "application/json" } });
+        if (!response.ok) {
+          errors.push("OpenLigaDB " + leagueSource.name + ": HTTP " + response.status);
+          continue;
+        }
+        const matches = await response.json();
+        const localLeague = leagueByName.get(norm(leagueSource.name));
+        for (const m of matches || []) {
+          seen++;
+          const home = m.team1 || {}, away = m.team2 || {};
+          const finalResult = [...(m.matchResults || [])].sort((a: any, b: any) => Number(b.resultOrderID || 0) - Number(a.resultOrderID || 0))[0] || null;
+          const finished = !!m.matchIsFinished;
+          const hs = finished && finalResult ? Number(finalResult.pointsTeam1) : null;
+          const as = finished && finalResult ? Number(finalResult.pointsTeam2) : null;
+          addFixture(m, "openligadb", leagueSource.name, leagueSource.country,
+            { id:home.teamId, name:home.teamName, logo:home.teamIconUrl },
+            { id:away.teamId, name:away.teamName, logo:away.teamIconUrl },
+            m.matchDateTimeUTC, finished ? "finished" : "scheduled",
+            Number.isFinite(hs) ? hs : null, Number.isFinite(as) ? as : null,
+            "openligadb:" + m.matchID, localLeague?.id || null);
+        }
+      }
+    }
+
+    const teams = [...teamRows.values()];
+    const teamIdByExternal = new Map<string,string>();
+    for (const batch of chunks(teams, 150)) {
+      const { data, error } = await db.from("teams").upsert(batch, { onConflict: "external_id" }).select("id,external_id");
+      if (error) throw new Error("Takımlar kaydedilemedi: " + error.message);
+      for (const row of data || []) teamIdByExternal.set(row.external_id, row.id);
+    }
+    const externalIds = pendingMatches.map(m => m.external_id);
+    const existing = new Set<string>();
+    for (const batch of chunks(externalIds, 150)) {
+      if (!batch.length) continue;
+      const { data, error } = await db.from("matches").select("external_id").in("external_id", batch);
+      if (error) throw new Error("Mevcut maçlar kontrol edilemedi: " + error.message);
+      for (const row of data || []) existing.add(row.external_id);
+    }
+    const matchRows: any[] = pendingMatches.map(m => ({
+      external_id: m.external_id, league_id: m.league_id,
+      home_team_id: teamIdByExternal.get(m.home_external_id),
+      away_team_id: teamIdByExternal.get(m.away_external_id),
+      kickoff_at: m.kickoff_at, status: m.status, home_score: m.home_score, away_score: m.away_score,
+      source_payload: m.source_payload
+    })).filter(m => m.home_team_id && m.away_team_id);
+    for (const batch of chunks(matchRows, 100)) {
+      const { data, error } = await db.from("matches").upsert(batch, { onConflict: "external_id" }).select("id,external_id,status,home_score,away_score");
+      if (error) throw new Error("Maçlar kaydedilemedi: " + error.message);
+      for (const row of data || []) {
+        if (existing.has(row.external_id)) updated++; else inserted++;
+      }
+    }
+    const completedRows = matchRows.filter(m => m.status === "finished" && m.home_score !== null && m.away_score !== null);
+    if (completedRows.length) {
+      const ids = completedRows.map(m => m.external_id);
+      const saved = await db.from("matches").select("id,home_score,away_score,status").in("external_id", ids);
+      if (!saved.error && saved.data) await settlePredictions(db, saved.data);
+    }
+
+    const finalStatus = errors.length ? ((inserted + updated) > 0 ? "partial" : "failed") : "success";
+    await db.from("data_sync_runs").update({
+      finished_at: new Date().toISOString(), status: finalStatus,
+      events_seen: seen, events_inserted: inserted, events_updated: updated,
+      details: {
+        source, team_count: teams.length, saved_match_count: matchRows.length, errors,
+        note: source === "openligadb"
+          ? "Anahtarsız ücretsiz topluluk kaynağı; Bundesliga, Premier League, La Liga ve Şampiyonlar Ligi. İddaa bülteninin tamamı değildir."
+          : "OpenFoot ücretsiz Starter API anahtarıyla fikstür verileri."
+      },
+      error_message: errors.length ? errors.join(" | ").slice(0,2000) : null
+    }).eq("id", syncRow.id);
+    return json({
+      ok: true, source, status: finalStatus, matches_seen: seen, inserted, updated, teams: teams.length,
+      errors,
+      coverage: source === "openligadb" ? ["Bundesliga","Premier League","La Liga","UEFA Champions League"] : ["OpenFoot API katalog kapsamı; eşleşen ligler"],
+      requires_openfoot_key_for_broader_coverage: source === "openligadb",
+      message: source === "openligadb"
+        ? "Ücretsiz fikstürler yüklendi. Bu kaynak İddaa bültenindeki tüm maçları kapsamaz; Türkiye Süper Lig ve daha geniş lig kapsamı için OpenFoot ücretsiz API anahtarı gerekir."
+        : "OpenFoot fikstürleri senkronize edildi."
+    });
+  } catch (error) {
+    await db.from("data_sync_runs").update({ finished_at: new Date().toISOString(), status: "failed", events_seen: seen, events_inserted: inserted, events_updated: updated, error_message: String(error).slice(0,2000) }).eq("id", syncRow.id);
+    return json({ error: String(error), matches_seen: seen, inserted, updated }, 500);
+  }
+});
