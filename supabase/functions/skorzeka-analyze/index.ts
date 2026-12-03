@@ -109,8 +109,12 @@ Deno.serve(async (req: Request) => {
   const avg = (values: number[]) => values.reduce((a,b) => a+b, 0) / Math.max(values.length, 1);
   const leagueHome = avg(baselineRows.map(m => Number(m.home_score)));
   const leagueAway = avg(baselineRows.map(m => Number(m.away_score)));
-  const h = weightedAverage(homeHistory, match.home_team_id);
-  const a = weightedAverage(awayHistory, match.away_team_id);
+  const homeVenueHistory = homeHistory.filter(m => m.home_team_id === match.home_team_id);
+  const awayVenueHistory = awayHistory.filter(m => m.away_team_id === match.away_team_id);
+  const useHomeVenue = homeVenueHistory.length >= 3;
+  const useAwayVenue = awayVenueHistory.length >= 3;
+  const h = weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id);
+  const a = weightedAverage(useAwayVenue ? awayVenueHistory : awayHistory, match.away_team_id);
   const shrink = (value: number, baseline: number, n: number) => (value * Math.min(n / 10, 0.8)) + baseline * (1 - Math.min(n / 10, 0.8));
   const hGF = shrink(h.gf, leagueHome, h.n), hGA = shrink(h.ga, leagueAway, h.n);
   const aGF = shrink(a.gf, leagueAway, a.n), aGA = shrink(a.ga, leagueHome, a.n);
@@ -160,11 +164,11 @@ Deno.serve(async (req: Request) => {
   const scores: any[] = [];
   for (let hg = 0; hg <= 7; hg++) for (let ag = 0; ag <= 7; ag++) scores.push({ score: hg + "-" + ag, probability: Number((matrix[hg][ag] / total * 100).toFixed(2)) });
   scores.sort((x,y) => y.probability - x.probability);
-  const confidence = Math.round(Math.min(80, 30 + Math.min(h.n, a.n) * 2.5 + Math.min(baselineRows.length, 100) * 0.1));
+  const confidence = Math.round(Math.min(80, 30 + Math.min(homeHistory.length, awayHistory.length) * 2.5 + Math.min(baselineRows.length, 100) * 0.1));
   const summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
   const metrics = {
     expected_goals: { home: Number(lambdaHome.toFixed(2)), away: Number(lambdaAway.toFixed(2)) },
-    recent_form: { home: { matches: h.n, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: a.n, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
+    recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     elo: { home: Math.round(eloHome), away: Math.round(eloAway) },
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
