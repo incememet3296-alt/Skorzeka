@@ -105,6 +105,34 @@ Deno.serve(async (req: Request) => {
     }, 422);
   }
 
+  const targetKickoffMs = new Date(match.kickoff_at).getTime();
+  const getFixtureLoad = (history: any[]) => {
+    const daysSince = (m: any) => Math.max(0, (targetKickoffMs - new Date(m.kickoff_at).getTime()) / 86400000);
+    const lastMatch = history[0] || null;
+    return {
+      rest_days: lastMatch ? Number(daysSince(lastMatch).toFixed(1)) : null,
+      matches_last_14_days: history.filter(m => daysSince(m) <= 14).length,
+      matches_last_30_days: history.filter(m => daysSince(m) <= 30).length,
+      last_match_date: lastMatch?.kickoff_at || null
+    };
+  };
+  const homeFixtureLoad = getFixtureLoad(homeHistory);
+  const awayFixtureLoad = getFixtureLoad(awayHistory);
+  const h2hRows = [...new Map([...homeHistory, ...awayHistory]
+    .filter(m => (m.home_team_id === match.home_team_id && m.away_team_id === match.away_team_id) ||
+      (m.home_team_id === match.away_team_id && m.away_team_id === match.home_team_id))
+    .map(m => [m.id, m])).values()]
+    .sort((a: any,b: any) => new Date(b.kickoff_at).getTime() - new Date(a.kickoff_at).getTime())
+    .slice(0,5);
+  const h2h = {
+    matches: h2hRows.length,
+    home_team_wins: h2hRows.filter((m: any) => m.home_team_id === match.home_team_id ? m.home_score > m.away_score : m.away_score > m.home_score).length,
+    draws: h2hRows.filter((m: any) => Number(m.home_score) === Number(m.away_score)).length,
+    away_team_wins: h2hRows.filter((m: any) => m.home_team_id === match.home_team_id ? m.away_score > m.home_score : m.home_score > m.away_score).length,
+    average_goals: h2hRows.length ? Number((h2hRows.reduce((sum: number,m: any) => sum + Number(m.home_score) + Number(m.away_score),0) / h2hRows.length).toFixed(2)) : null,
+    recent: h2hRows.map((m: any) => ({ date: m.kickoff_at, home_score: m.home_score, away_score: m.away_score, home_team_id: m.home_team_id }))
+  };
+
   let baselineRows: any[] = [];
   if (match.league_id) {
     const { data } = await db.from("matches").select("home_score,away_score,home_team_id,away_team_id,kickoff_at").eq("league_id", match.league_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(250);
@@ -230,6 +258,8 @@ Deno.serve(async (req: Request) => {
   const metrics = {
     expected_goals: { home: Number(lambdaHome.toFixed(2)), away: Number(lambdaAway.toFixed(2)), source: "Skorzeka gol modeli; sağlayıcı xG verisi değildir." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
+    fixture_load: { home: homeFixtureLoad, away: awayFixtureLoad, note: "Dinlenme ve maç yoğunluğu yalnızca kayıtlı geçmiş maçlardan hesaplanır; seyahat mesafesi ve antrenman yükü dahil değildir." },
+    head_to_head: h2h,
     match_statistics: { home: homeMatchStats, away: awayMatchStats, note: "İstatistik kapsamı lige ve maç kaynağına göre değişir; eksik alanlar sıfır kabul edilmez ve henüz gol modeline ağırlık olarak eklenmez." },
     player_availability: {
       supported: availabilitySupported,
