@@ -140,6 +140,20 @@ Deno.serve(async (req: Request) => {
   };
   const homeMatchStats = summarizeStats(match.home_team_id);
   const awayMatchStats = summarizeStats(match.away_team_id);
+  const { data: leagueInfo, error: leagueInfoError } = await db.from("leagues").select("name").eq("id", match.league_id).maybeSingle();
+  if (leagueInfoError) return json({ error: "Lig bilgisi alınamadı: " + leagueInfoError.message }, 500);
+  let homeAvailability: any[] = [], awayAvailability: any[] = [];
+  const availabilitySupported = String(leagueInfo?.name || "").toLowerCase().includes("premier");
+  if (availabilitySupported) {
+    const { data: availabilityRows, error: availabilityError } = await db.from("player_availability")
+      .select("player_name,team_id,team_name,availability_status,chance_of_playing,news,source_updated_at,synced_at")
+      .in("team_id", [match.home_team_id, match.away_team_id])
+      .neq("availability_status", "available")
+      .order("availability_status", { ascending: true });
+    if (availabilityError) return json({ error: "Oyuncu uygunluk verileri alınamadı: " + availabilityError.message }, 500);
+    homeAvailability = (availabilityRows || []).filter((row: any) => row.team_id === match.home_team_id);
+    awayAvailability = (availabilityRows || []).filter((row: any) => row.team_id === match.away_team_id);
+  }
   const useHomeVenue = homeVenueHistory.length >= 3;
   const useAwayVenue = awayVenueHistory.length >= 3;
   const h = weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id);
@@ -217,6 +231,12 @@ Deno.serve(async (req: Request) => {
     expected_goals: { home: Number(lambdaHome.toFixed(2)), away: Number(lambdaAway.toFixed(2)), source: "Skorzeka gol modeli; sağlayıcı xG verisi değildir." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     match_statistics: { home: homeMatchStats, away: awayMatchStats, note: "İstatistik kapsamı lige ve maç kaynağına göre değişir; eksik alanlar sıfır kabul edilmez ve henüz gol modeline ağırlık olarak eklenmez." },
+    player_availability: {
+      supported: availabilitySupported,
+      source: availabilitySupported ? "Fantasy Premier League public API" : null,
+      home: homeAvailability, away: awayAvailability,
+      note: availabilitySupported ? "Premier League oyuncu durumları; sakat, şüpheli, cezalı ve uygun olmayan oyuncular. Bu veri henüz gol olasılığına ağırlık olarak eklenmez." : "Bu lig için ücretsiz, güvenilir ve güncel oyuncu eksik kaynağı bağlı değil."
+    },
     elo: { home: Math.round(eloHome), away: Math.round(eloAway), home_advantage: 55, matches_processed: eloRows.length },
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
