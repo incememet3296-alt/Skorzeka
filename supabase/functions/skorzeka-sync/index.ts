@@ -145,8 +145,8 @@ Deno.serve(async (req: Request) => {
         }
       }
       if (!syncedCompetitions.length) errors.push("OpenFoot anahtarı geçerli ancak etkin liglerle eşleşen müsabaka bulunamadı.");
-    } else {
-      for (const leagueSource of openLiga) {
+    }
+    for (const leagueSource of openLiga) {
         const response = await fetch("https://api.openligadb.de/getmatchdata/" + leagueSource.shortcut + "/2026", { headers: { "Accept": "application/json" } });
         if (!response.ok) {
           errors.push("OpenLigaDB " + leagueSource.name + ": HTTP " + response.status);
@@ -155,6 +155,8 @@ Deno.serve(async (req: Request) => {
         const matches = await response.json();
         const localLeague = leagueByName.get(norm(leagueSource.name));
         for (const m of matches || []) {
+          // OpenFoot planı etkinse OpenLigaDB yalnızca yaklaşan maçları yeniler; geçmiş maçları çift kaydetmeyiz.
+          if (openFootKey && new Date(m.matchDateTimeUTC).getTime() <= Date.now()) continue;
           seen++;
           const home = m.team1 || {}, away = m.team2 || {};
           const finalResult = [...(m.matchResults || [])].sort((a: any, b: any) => Number(b.resultOrderID || 0) - Number(a.resultOrderID || 0))[0] || null;
@@ -215,7 +217,7 @@ Deno.serve(async (req: Request) => {
         source, team_count: teams.length, saved_match_count: matchRows.length, errors,
         note: source === "openligadb"
           ? "Anahtarsız ücretsiz topluluk kaynağı; Bundesliga, Premier League, La Liga ve Şampiyonlar Ligi. İddaa bülteninin tamamı değildir."
-          : "OpenFoot ücretsiz Starter API anahtarıyla fikstür verileri."
+          : "OpenFoot ücretsiz Starter verileri; yaklaşan Bundesliga, Premier League ve Şampiyonlar Ligi fikstürleri ayrıca OpenLigaDB ile yenilenir."
       },
       error_message: errors.length ? errors.join(" | ").slice(0,2000) : null
     }).eq("id", syncRow.id);
