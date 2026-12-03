@@ -39,7 +39,7 @@ export default function ModelPerformance({ isAdmin = false }) {
   const runBacktest = async () => {
     setBacktestLoading(true); setBacktestError("");
     try {
-      const { data, error } = await supabase.functions.invoke("skorzeka-backtest", { body: { limit: 150 } });
+      const { data, error } = await supabase.functions.invoke("skorzeka-backtest", { body: { limit: 250 } });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       setBacktest(data);
