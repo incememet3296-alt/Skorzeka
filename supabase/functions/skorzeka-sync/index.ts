@@ -142,12 +142,25 @@ Deno.serve(async (req: Request) => {
             competition: competition.id, date_from: dateFrom, date_to: dateTo
           });
           try {
-            const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
-              headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }
-            });
-            const payload = await response.json().catch(() => ({}));
-            if (!response.ok) return { dateFrom, dateTo, error: "HTTP " + response.status };
-            return { dateFrom, dateTo, payload };
+            const allData: any[] = [];
+            let cursor = "";
+            let lastMeta: any = null;
+            const usedCursors = new Set<string>();
+            for (let page = 0; page < 12; page++) {
+              if (cursor) query.set("cursor", cursor);
+              const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
+                headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }
+              });
+              const payload = await response.json().catch(() => ({}));
+              if (!response.ok) return { dateFrom, dateTo, error: "HTTP " + response.status + ": " + (payload?.error?.message || "") };
+              allData.push(...(Array.isArray(payload.data) ? payload.data : []));
+              lastMeta = payload.meta || lastMeta;
+              const nextCursor = String(payload.meta?.next_cursor || payload.meta?.nextCursor || payload.meta?.pagination?.next_cursor || payload.meta?.pagination?.nextCursor || "");
+              if (!nextCursor || usedCursors.has(nextCursor)) break;
+              usedCursors.add(nextCursor);
+              cursor = nextCursor;
+            }
+            return { dateFrom, dateTo, payload: { data: allData, meta: lastMeta } };
           } catch (error) {
             return { dateFrom, dateTo, error: String(error) };
           }
@@ -162,7 +175,9 @@ Deno.serve(async (req: Request) => {
             competition: competition.id, league: localLeague.name,
             date_from: result.dateFrom, date_to: result.dateTo,
             count: Array.isArray(payload.data) ? payload.data.length : 0,
-            scope: payload.meta?.scope || null,
+            first_kickoff: payload.data?.[0]?.kickoffAt || null,
+            last_kickoff: payload.data?.[payload.data.length - 1]?.kickoffAt || null,
+            meta: payload.meta || null,
             unavailable: payload.meta?.unavailable || []
           });
           if (payload.meta?.unavailable?.length) {
