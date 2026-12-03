@@ -53,6 +53,6 @@ jobs:
           name: Skorzeka Android APK v1.0.${{ github.run_number }}
           body: |
             Skorzeka Android WebView APK.
-            This is a sideload/test build signed with a public debug key. It is not a Google Play production release.
+            This is a sideload/test build signed with a temporary runner-generated debug key. It is not a Google Play production release. Uninstall an older test build before installing a newer one.
           files: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
           generate_release_notes: false
