@@ -35,43 +35,67 @@ create policy "Admins read data sync runs" on public.data_sync_runs for select t
 
 -- Keep general read policies separate from admin write policies.
 drop policy if exists "Admins manage matches" on public.matches;
+drop policy if exists "Admins insert matches" on public.matches;
 create policy "Admins insert matches" on public.matches for insert to authenticated with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins update matches" on public.matches;
 create policy "Admins update matches" on public.matches for update to authenticated using ((select public.is_skorzeka_admin())) with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins delete matches" on public.matches;
 create policy "Admins delete matches" on public.matches for delete to authenticated using ((select public.is_skorzeka_admin()));
 
 drop policy if exists "Admins manage teams" on public.teams;
+drop policy if exists "Admins insert teams" on public.teams;
 create policy "Admins insert teams" on public.teams for insert to authenticated with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins update teams" on public.teams;
 create policy "Admins update teams" on public.teams for update to authenticated using ((select public.is_skorzeka_admin())) with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins delete teams" on public.teams;
 create policy "Admins delete teams" on public.teams for delete to authenticated using ((select public.is_skorzeka_admin()));
 
 drop policy if exists "Admins manage leagues" on public.leagues;
+drop policy if exists "Admins insert leagues" on public.leagues;
 create policy "Admins insert leagues" on public.leagues for insert to authenticated with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins update leagues" on public.leagues;
 create policy "Admins update leagues" on public.leagues for update to authenticated using ((select public.is_skorzeka_admin())) with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins delete leagues" on public.leagues;
 create policy "Admins delete leagues" on public.leagues for delete to authenticated using ((select public.is_skorzeka_admin()));
 
 drop policy if exists "Admins manage match statistics" on public.match_statistics;
+drop policy if exists "Admins insert match statistics" on public.match_statistics;
 create policy "Admins insert match statistics" on public.match_statistics for insert to authenticated with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins update match statistics" on public.match_statistics;
 create policy "Admins update match statistics" on public.match_statistics for update to authenticated using ((select public.is_skorzeka_admin())) with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins delete match statistics" on public.match_statistics;
 create policy "Admins delete match statistics" on public.match_statistics for delete to authenticated using ((select public.is_skorzeka_admin()));
 
 drop policy if exists "Admins manage match events" on public.match_events;
+drop policy if exists "Admins insert match events" on public.match_events;
 create policy "Admins insert match events" on public.match_events for insert to authenticated with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins update match events" on public.match_events;
 create policy "Admins update match events" on public.match_events for update to authenticated using ((select public.is_skorzeka_admin())) with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins delete match events" on public.match_events;
 create policy "Admins delete match events" on public.match_events for delete to authenticated using ((select public.is_skorzeka_admin()));
 
 drop policy if exists "Admins manage analyses" on public.analysis_runs;
+drop policy if exists "Admins insert analyses" on public.analysis_runs;
 create policy "Admins insert analyses" on public.analysis_runs for insert to authenticated with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins update analyses" on public.analysis_runs;
 create policy "Admins update analyses" on public.analysis_runs for update to authenticated using ((select public.is_skorzeka_admin())) with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins delete analyses" on public.analysis_runs;
 create policy "Admins delete analyses" on public.analysis_runs for delete to authenticated using ((select public.is_skorzeka_admin()));
 
 drop policy if exists "Admins manage predictions" on public.predictions;
+drop policy if exists "Admins insert predictions" on public.predictions;
 create policy "Admins insert predictions" on public.predictions for insert to authenticated with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins update predictions" on public.predictions;
 create policy "Admins update predictions" on public.predictions for update to authenticated using ((select public.is_skorzeka_admin())) with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins delete predictions" on public.predictions;
 create policy "Admins delete predictions" on public.predictions for delete to authenticated using ((select public.is_skorzeka_admin()));
 
 drop policy if exists "Admins manage app settings" on public.app_settings;
+drop policy if exists "Admins insert app settings" on public.app_settings;
 create policy "Admins insert app settings" on public.app_settings for insert to authenticated with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins update app settings" on public.app_settings;
 create policy "Admins update app settings" on public.app_settings for update to authenticated using ((select public.is_skorzeka_admin())) with check ((select public.is_skorzeka_admin()));
+drop policy if exists "Admins delete app settings" on public.app_settings;
 create policy "Admins delete app settings" on public.app_settings for delete to authenticated using ((select public.is_skorzeka_admin()));
 
 -- Vault-only secrets. These RPCs are callable by the Edge Function service role only.
