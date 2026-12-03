@@ -16,13 +16,14 @@ function scoreGroups(rows) {
     if (items.length !== expected || items.some(item => !item.result)) continue;
     const won = items.filter(item => item.result === "won");
     if (won.length !== 1) continue;
+    const topPrediction = [...items].sort((a,b) => Number(b.probability) - Number(a.probability))[0];
     const brier = items.reduce((sum, item) => {
       const p = Number(item.probability) / 100;
       const actual = item.result === "won" ? 1 : 0;
       return sum + Math.pow(p - actual, 2);
     }, 0) / items.length;
     const selectedProbability = Math.max(0.0001, Number(won[0].probability) / 100);
-    results.push({ key, market: items[0].market, correct: true, brier, logLoss: -Math.log(selectedProbability), created_at: items[0].created_at });
+    results.push({ key, market: items[0].market, correct: topPrediction.selection === won[0].selection, brier, logLoss: -Math.log(selectedProbability), created_at: items[0].created_at });
   }
   return results;
 }
@@ -55,7 +56,7 @@ export default function ModelPerformance() {
       const items = groups.filter(item => item.market === market);
       return { market, count: items.length, brier: items.length ? items.reduce((sum, item) => sum + item.brier, 0) / items.length : null, logLoss: items.length ? items.reduce((sum, item) => sum + item.logLoss, 0) / items.length : null };
     });
-    return { count: groups.length, accuracy: groups.length ? 100 : null, brier: average("brier"), logLoss: average("logLoss"), byMarket, recent: groups.slice(0,8) };
+    return { count: groups.length, accuracy: groups.length ? groups.filter(item => item.correct).length / groups.length * 100 : null, brier: average("brier"), logLoss: average("logLoss"), byMarket, recent: groups.slice(0,8) };
   }, [rows]);
 
   const marketName = value => ({ "1x2": "Maç sonucu (1X2)", total_goals: "2,5 gol alt/üst", btts: "Karşılıklı gol" }[value] || value);
@@ -65,7 +66,7 @@ export default function ModelPerformance() {
     {error && <div className="mp-error"><AlertCircle size={16}/>{error}</div>}
     <div className="mp-metrics">
       <article><span>Doğrulanmış analiz</span><b>{loading ? "…" : metrics.count}</b><small>Sonucu açıklanmış tahmin grubu</small><Database/></article>
-      <article><span>Başarı oranı</span><b>—</b><small>Yeterli örneklem ve doğru skor sınıflaması bekleniyor</small><TargetIcon/></article>
+      <article><span>Başarı oranı</span><b>{loading ? "…" : metrics.accuracy === null ? "—" : "%" + metrics.accuracy.toFixed(1)}</b><small>En yüksek olasılıklı seçimin gerçekleşme oranı</small><TargetIcon/></article>
       <article><span>Brier skoru</span><b>{loading ? "…" : fmt(metrics.brier)}</b><small>Düşük değer daha iyi · çok sınıflı olasılık hatası</small><Gauge/></article>
       <article><span>Log Loss</span><b>{loading ? "…" : fmt(metrics.logLoss)}</b><small>Düşük değer daha iyi · doğru sonuca verilen olasılık</small><BarChart3/></article>
     </div>
