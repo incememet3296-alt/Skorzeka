@@ -23,19 +23,7 @@ android {
         jvmTarget = "17"
     }
 
-    signingConfigs {
-        create("stableDebug") {
-            storeFile = file("../signing/skorzeka-debug.keystore")
-            storePassword = "skorzeka-debug-only"
-            keyAlias = "skorzeka-debug"
-            keyPassword = "skorzeka-debug-only"
-        }
-    }
-
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("stableDebug")
-        }
         release {
             // Store publishing must use a separate private production signing key.
             isMinifyEnabled = false
