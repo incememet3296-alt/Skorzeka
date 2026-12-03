@@ -86,6 +86,7 @@ Deno.serve(async (req: Request) => {
   const source = openFootKey ? "openfoot" : "openligadb";
   const { data: syncRow, error: logError } = await db.from("data_sync_runs").insert({ source, status: "running" }).select("id").single();
   if (logError || !syncRow) return json({ error: "Senkronizasyon kaydı açılamadı: " + (logError?.message || "unknown") }, 500);
+  await db.from("data_sync_runs").update({ status: "failed", finished_at: new Date().toISOString(), error_message: "Zaman aşımı: önceki senkronizasyon 10 dakikadan uzun süre açık kaldı." }).eq("status", "running").lt("started_at", new Date(Date.now() - 10 * 60 * 1000).toISOString()).neq("id", syncRow.id);
   let seen = 0, inserted = 0, updated = 0;
   const errors: string[] = [];
   const teamRows = new Map<string, any>();
@@ -111,7 +112,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (openFootKey) {
-      const catalogResponse = await fetch("https://openfootapi.com/v1/competitions", { headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey } });
+      const catalogResponse = await fetch("https://openfootapi.com/v1/competitions", { headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }, signal: AbortSignal.timeout(15000) });
       if (!catalogResponse.ok) throw new Error("OpenFoot lig kataloğu alınamadı: HTTP " + catalogResponse.status);
       const catalogPayload = await catalogResponse.json();
       const catalog = catalogPayload.data || [];
@@ -128,8 +129,8 @@ Deno.serve(async (req: Request) => {
         if (!competition?.id) continue;
         const startYear = Number(localLeague.season || 2026);
         const season = String(startYear) + "/" + String((startYear + 1) % 100).padStart(2, "0");
-        // OpenFoot season responses can be capped. Split the season into four
-        // non-overlapping date windows so later fixtures are not silently omitted.
+        // Retrieve each league season with the provider cursor. The bounded page count
+        // keeps the free-plan request budget predictable.
         let competitionHadData = false;
         const query = new URLSearchParams({ competition: competition.id, season });
         const allFixtures: any[] = [];
@@ -139,7 +140,8 @@ Deno.serve(async (req: Request) => {
         for (let page = 0; page < 8; page++) {
           if (cursor) query.set("cursor", cursor);
           const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
-            headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }
+            headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey },
+            signal: AbortSignal.timeout(15000)
           });
           const payload = await response.json().catch(() => ({}));
           if (!response.ok) {
@@ -186,7 +188,7 @@ Deno.serve(async (req: Request) => {
       if (!syncedCompetitions.length) errors.push("OpenFoot anahtarı geçerli ancak etkin liglerle eşleşen müsabaka bulunamadı.");
     }
     for (const leagueSource of openLiga) {
-        const response = await fetch("https://api.openligadb.de/getmatchdata/" + leagueSource.shortcut + "/2026", { headers: { "Accept": "application/json" } });
+        const response = await fetch("https://api.openligadb.de/getmatchdata/" + leagueSource.shortcut + "/2026", { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(15000) });
         if (!response.ok) {
           errors.push("OpenLigaDB " + leagueSource.name + ": HTTP " + response.status);
           continue;
