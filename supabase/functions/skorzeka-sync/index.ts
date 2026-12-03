@@ -7,7 +7,7 @@ const cors = {
   "Content-Type": "application/json"
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
-const norm = (s: string) => (s || "").toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (s: string) => (s || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const openFootLeague: Record<string,string> = {
   comp_super_lig_tr: "Süper Lig",
   comp_bundesliga_de: "Bundesliga",
@@ -28,6 +28,28 @@ const chunks = <T>(items: T[], size: number) => {
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 };
+
+function parseCsv(text: string): Record<string, string>[] {
+  const rows: string[][] = [];
+  let row: string[] = [], field = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (quoted && text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = !quoted;
+    } else if (ch === "," && !quoted) {
+      row.push(field); field = "";
+    } else if ((ch === "\n" || ch === "\r") && !quoted) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); field = "";
+      if (row.some(value => value.trim())) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  const headers = (rows.shift() || []).map(value => value.trim());
+  return rows.map(values => Object.fromEntries(headers.map((header, index) => [header, (values[index] || "").trim()])));
+}
 
 async function settlePredictions(db: any, matchRows: any[]) {
   const completed = matchRows.filter(m => m.status === "finished" && m.home_score !== null && m.away_score !== null);
@@ -97,6 +119,14 @@ Deno.serve(async (req: Request) => {
     const { data: leagues, error: leagueError } = await db.from("leagues").select("id,name,country,season").eq("is_active", true);
     if (leagueError) throw new Error("Lig kayıtları alınamadı: " + leagueError.message);
     const leagueByName = new Map((leagues || []).map((l: any) => [norm(l.name), l]));
+    const { data: existingTeams, error: existingTeamsError } = await db.from("teams").select("id,name,country");
+    if (existingTeamsError) throw new Error("Mevcut takımlar alınamadı: " + existingTeamsError.message);
+    const teamIdByName = new Map<string, string>();
+    const teamNameById = new Map<string, string>();
+    for (const team of existingTeams || []) {
+      teamIdByName.set(norm(team.name), team.id);
+      teamNameById.set(team.id, team.name);
+    }
 
     function addFixture(item: any, provider: string, leagueName: string, country: string, home: any, away: any, kickoff: string, status: string, hs: number | null, as: number | null, externalId: string, leagueId: string | null) {
       if (!home?.name || !away?.name || !kickoff || !externalId) return;
@@ -213,6 +243,62 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+    // Free supplemental fixture source for the 2026/27 Süper Lig and Primeira Liga gaps.
+    // The published dataset is for informational, non-commercial use; attribution is documented.
+    const supplementalLeagues = [
+      { key: "TUR_1_super-lig", name: "Süper Lig", country: "Türkiye" },
+      { key: "POR_1_primeira-liga", name: "Primeira Liga", country: "Portekiz" }
+    ];
+    for (const leagueSource of supplementalLeagues) {
+      const localLeague: any = leagueByName.get(norm(leagueSource.name));
+      if (!localLeague?.id) continue;
+      const url = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/" + leagueSource.key + "/fixtures_2627.csv";
+      const response = await fetch(url, { headers: { "Accept": "text/csv" }, signal: AbortSignal.timeout(15000) });
+      if (!response.ok) {
+        errors.push("Open-Matchday " + leagueSource.name + ": HTTP " + response.status);
+        continue;
+      }
+      const fixtureRows = parseCsv(await response.text());
+      const { data: existingLeagueMatches, error: existingLeagueMatchesError } = await db.from("matches")
+        .select("home_team_id,away_team_id,kickoff_at").eq("league_id", localLeague.id)
+        .gte("kickoff_at", new Date().toISOString());
+      if (existingLeagueMatchesError) throw new Error("Mevcut " + leagueSource.name + " fikstürü okunamadı: " + existingLeagueMatchesError.message);
+      const existingKeys = new Set((existingLeagueMatches || []).map((m: any) =>
+        [new Date(m.kickoff_at).toISOString().slice(0,10), norm(teamNameById.get(m.home_team_id) || ""),
+          norm(teamNameById.get(m.away_team_id) || "")].join("|")));
+      let supplementalAdded = 0;
+      for (const row of fixtureRows) {
+        // The source uses 22:00 as an unconfirmed placeholder; do not publish a guessed kickoff.
+        if (!row.date || !row.home || !row.away || !row.time || row.time === "22:00") continue;
+        const key = [row.date, norm(row.home), norm(row.away)].join("|");
+        if (existingKeys.has(key)) continue;
+        const homeName = norm(row.home), awayName = norm(row.away);
+        const homeExternal = "openmatchday:team:" + homeName;
+        const awayExternal = "openmatchday:team:" + awayName;
+        const homeId = teamIdByName.get(homeName) || null;
+        const awayId = teamIdByName.get(awayName) || null;
+        if (!homeId && !teamRows.has(homeExternal)) teamRows.set(homeExternal, { external_id: homeExternal, name: row.home, country: leagueSource.country, logo_url: null });
+        if (!awayId && !teamRows.has(awayExternal)) teamRows.set(awayExternal, { external_id: awayExternal, name: row.away, country: leagueSource.country, logo_url: null });
+        const kickoff = new Date(row.date + "T" + row.time + ":00+01:00");
+        if (!Number.isFinite(kickoff.getTime())) continue;
+        pendingMatches.push({
+          external_id: "openmatchday:" + leagueSource.key + ":" + row.date + ":" + homeName + ":" + awayName,
+          league_id: localLeague.id, home_team_id: homeId, away_team_id: awayId,
+          home_external_id: homeExternal, away_external_id: awayExternal,
+          kickoff_at: kickoff.toISOString(), status: "scheduled", home_score: null, away_score: null,
+          source_payload: { source: "openmatchday", competition: leagueSource.name, round: row.gw || null,
+            source_date: row.date, source_time: row.time, time_zone_note: "Sabit CET+1 saat dilimi; sağlayıcı saat doğrulaması gerektirir.",
+            synced_at: new Date().toISOString() }
+        });
+        existingKeys.add(key);
+        supplementalAdded++;
+      }
+      if (supplementalAdded) {
+        syncedCompetitions.push(leagueSource.name + " (Open-Matchday ek fikstür)");
+        seen += supplementalAdded;
+      }
+    }
+
     const teams = [...teamRows.values()];
     const teamIdByExternal = new Map<string,string>();
     for (const batch of chunks(teams, 150)) {
@@ -233,8 +319,8 @@ Deno.serve(async (req: Request) => {
     }
     const matchRows: any[] = uniquePendingMatches.map(m => ({
       external_id: m.external_id, league_id: m.league_id,
-      home_team_id: teamIdByExternal.get(m.home_external_id),
-      away_team_id: teamIdByExternal.get(m.away_external_id),
+      home_team_id: m.home_team_id || teamIdByExternal.get(m.home_external_id),
+      away_team_id: m.away_team_id || teamIdByExternal.get(m.away_external_id),
       kickoff_at: m.kickoff_at, status: m.status, home_score: m.home_score, away_score: m.away_score,
       source_payload: m.source_payload
     })).filter(m => m.home_team_id && m.away_team_id);
