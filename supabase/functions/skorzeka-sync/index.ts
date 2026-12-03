@@ -279,7 +279,7 @@ Deno.serve(async (req: Request) => {
         const awayId = teamIdByName.get(awayName) || null;
         if (!homeId && !teamRows.has(homeExternal)) teamRows.set(homeExternal, { external_id: homeExternal, name: row.home, country: leagueSource.country, logo_url: null });
         if (!awayId && !teamRows.has(awayExternal)) teamRows.set(awayExternal, { external_id: awayExternal, name: row.away, country: leagueSource.country, logo_url: null });
-        const kickoff = new Date(row.date + "T" + row.time + ":00+01:00");
+        const kickoff = new Date(row.date + "T" + row.time + ":00+00:00");
         if (!Number.isFinite(kickoff.getTime())) continue;
         pendingMatches.push({
           external_id: "openmatchday:" + leagueSource.key + ":" + row.date + ":" + homeName + ":" + awayName,
@@ -287,7 +287,7 @@ Deno.serve(async (req: Request) => {
           home_external_id: homeExternal, away_external_id: awayExternal,
           kickoff_at: kickoff.toISOString(), status: "scheduled", home_score: null, away_score: null,
           source_payload: { source: "openmatchday", competition: leagueSource.name, round: row.gw || null,
-            source_date: row.date, source_time: row.time, time_zone_note: "Sabit CET+1 saat dilimi; sağlayıcı saat doğrulaması gerektirir.",
+            source_date: row.date, source_time: row.time, time_zone_note: "Sabit UTC+0 (CET-1) saat dilimi; yaz saati döneminde yerel saatten bir saat farklı olabilir.",
             synced_at: new Date().toISOString() }
         });
         existingKeys.add(key);
