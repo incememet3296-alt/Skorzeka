@@ -238,6 +238,11 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                 <span>Korner <b>{report.metrics.match_statistics.home.corners ?? "—"} / {report.metrics.match_statistics.away.corners ?? "—"}</b></span>
                 <span>İstatistikli maç <b>{report.metrics.match_statistics.home.matches_with_statistics} / {report.metrics.match_statistics.away.matches_with_statistics}</b></span>
               </div>}
+              {report.metrics.player_availability?.supported ? <div className="mc-player-availability">
+                <b>Oyuncu durumu · Premier League kaynağı</b>
+                {["home","away"].map((side,index)=><div key={side}><span>{index===0?"Ev sahibi":"Deplasman"}:</span> {(report.metrics.player_availability[side]||[]).length ? report.metrics.player_availability[side].map(player=><small key={player.player_name}>{player.player_name} · {{injured:"Sakat",doubtful:"Şüpheli",suspended:"Cezalı",unavailable:"Uygun değil"}[player.availability_status]||"Durumu belirsiz"}{player.chance_of_playing!==null?" · %"+player.chance_of_playing:""}</small>) : <small>Bu kaynakta kayıtlı eksik oyuncu bilgisi yok.</small>}</div>)}
+                <small className="mc-player-note">{report.metrics.player_availability.note}</small>
+              </div> : <small className="mc-model-note">Oyuncu eksikleri: bu lig için doğrulanmış ücretsiz veri kaynağı bağlı değil.</small>}
               <div className="mc-top-scores">En olası skorlar: {(report.metrics.top_scores || []).slice(0,3).map(s => s.score + " (%" + s.probability + ")").join(" · ")}</div>
               <small className="mc-model-note">Poisson + Dixon–Coles + genel Elo. Gol tahmini sağlayıcı xG verisi değildir; tüm olasılıklar aynı skor dağılımından hesaplanır.</small>
             </>}
