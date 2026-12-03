@@ -35,7 +35,7 @@ function updateElo(ratings: Record<string,number>, m:any, homeAdvantage=55) {
   const change=20*marginFactor*(actual-expected);
   ratings[h]+=change; ratings[a]-=change;
 }
-function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory:any[], elo:Record<string,number>) {
+function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory:any[], elo:Record<string,number>, modelWeight=1.0) {
   if(homeHistory.length<4||awayHistory.length<4) return null;
   let baseline=leagueHistory.slice(-250).reverse();
   if(baseline.length<10) baseline=[...homeHistory.slice(-12),...awayHistory.slice(-12)];
@@ -55,7 +55,7 @@ function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory
   const lambdaAway=Math.max(0.15,Math.min(4.5,leagueAway*(aGF/Math.max(leagueAway,0.25))*(hGA/Math.max(leagueAway,0.25))/eloFactor));
   const maxGoals=12, matrix:number[][]=[];
   let total=0,home=0,draw=0,away=0,over=0,btts=0;
-  const teamModelWeight=1.0;
+  const teamModelWeight=Math.max(0,Math.min(1,modelWeight));
   const dcProbability=(homeLambda:number,awayLambda:number,hg:number,ag:number)=>{
     let p=poisson(homeLambda,hg)*poisson(awayLambda,ag);
     const rho=-0.06;
@@ -133,6 +133,7 @@ Deno.serve(async(req:Request)=>{
   const from=body.from?new Date(body.from):new Date(Date.now()-180*86400000);
   const to=body.to?new Date(body.to):new Date();
   const limit=Math.max(20,Math.min(250,Number(body.limit)||150));
+  const modelWeight=Math.max(0,Math.min(1,Number.isFinite(Number(body.model_weight))?Number(body.model_weight):1));
   if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to)return json({error:"Tarih aralığı geçersiz."},400);
   const matches:any[]=[];
   for(let offset=0;offset<10000;offset+=1000){
@@ -159,7 +160,7 @@ Deno.serve(async(req:Request)=>{
       const leagueRows=leagueHistory.get(m.league_id)||[];
       const kickoff=new Date(m.kickoff_at).getTime();
       if(kickoff>=from.getTime()&&kickoff<to.getTime()&&tested<limit){
-        const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,elo);
+        const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,elo,modelWeight);
         if(p){
           const actual1=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
           const one=addScore(null,[p.home,p.draw,p.away],actual1);
@@ -195,7 +196,7 @@ Deno.serve(async(req:Request)=>{
     reliability:binReliability(rows.flatMap(r=>r.reliability||[]))
   }:null;
   return json({
-    model:"Skorzeka Poisson-DixonColes-Elo chronological backtest",
+    model:"Skorzeka Poisson-DixonColes-Elo chronological backtest",model_weight:modelWeight,
     period:{from:from.toISOString(),to:to.toISOString()},
     historical_matches_processed:matches.length,tested_matches:tested,skipped_insufficient_history:skipped,
     markets:{one_x_two:summarize(market.oneXTwo),over_under_2_5:summarize(market.total),both_teams_to_score:summarize(market.btts)},
