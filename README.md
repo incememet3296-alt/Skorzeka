@@ -15,7 +15,7 @@ Skorzeka, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık ür
 - **Sonuç değerlendirme:** Maç tamamlanıp skor güncellendiğinde bekleyen tahminler otomatik sonuçlandırılır.
 - **Maç sonrası:** Tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır.
 - **Model performansı:** Sonuçlanmış tahminler üzerinden doğruluk, Brier skoru ve Log Loss hesaplanır.
-- **PWA:** Android tarayıcısından ana ekrana kurulabilir. Yerel Android APK/TWA paketi ve Play Store imzalı sürümü henüz oluşturulmamıştır.
+- **PWA:** Android tarayıcısından ana ekrana kurulabilir. Android için imzalı test APK'sı GitHub Releases bölümünde yayımlanır. Bu WebView test paketi Google Play üretim imzası taşımaz; Play Store yayını için ayrı özel üretim anahtarı gerekir.
 
 ## Veri kaynakları ve kapsam
 
