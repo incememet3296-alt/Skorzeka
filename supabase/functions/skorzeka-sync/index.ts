@@ -349,13 +349,16 @@ Deno.serve(async (req: Request) => {
       row.league_id, new Date(row.kickoff_at).toISOString().slice(0,10),
       row.home_team_id, row.away_team_id
     ].join("|");
-    const matchRowsRaw: any[] = pendingMatches.map(m => ({
+    const mappedMatchRows: any[] = pendingMatches.map(m => ({
       external_id: m.external_id, league_id: m.league_id,
       home_team_id: m.home_team_id || teamIdByExternal.get(m.home_external_id),
       away_team_id: m.away_team_id || teamIdByExternal.get(m.away_external_id),
       kickoff_at: m.kickoff_at, status: m.status, home_score: m.home_score, away_score: m.away_score,
       source_payload: m.source_payload
-    })).filter(m => m.home_team_id && m.away_team_id && m.home_team_id !== m.away_team_id);
+    }));
+    const unresolvedMatchRows = mappedMatchRows.filter(m => !m.home_team_id || !m.away_team_id || m.home_team_id === m.away_team_id);
+    if (unresolvedMatchRows.length) errors.push(unresolvedMatchRows.length + " maç takım eşleşmesi eksik olduğu için kaydedilmedi.");
+    const matchRowsRaw = mappedMatchRows.filter(m => m.home_team_id && m.away_team_id && m.home_team_id !== m.away_team_id);
 
     // Collapse duplicate provider fixtures in this sync before writing.
     const pendingByKey = new Map<string, any>();
