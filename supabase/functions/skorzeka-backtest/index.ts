@@ -35,7 +35,7 @@ function updateElo(ratings: Record<string,number>, m:any, homeAdvantage=55) {
   const change=20*marginFactor*(actual-expected);
   ratings[h]+=change; ratings[a]-=change;
 }
-function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory:any[], elo:Record<string,number>, modelWeight=0.2, minHistory=4) {
+function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory:any[], elo:Record<string,number>, modelWeight=0.2, minHistory=2) {
   if(homeHistory.length<minHistory||awayHistory.length<minHistory) return null;
   let baseline=leagueHistory.slice(-250).reverse();
   if(baseline.length<10) baseline=[...homeHistory.slice(-12),...awayHistory.slice(-12)];
@@ -134,7 +134,7 @@ Deno.serve(async(req:Request)=>{
   const to=body.to?new Date(body.to):new Date();
   const limit=Math.max(20,Math.min(250,Number(body.limit)||150));
   const modelWeight=Math.max(0,Math.min(1,Number.isFinite(Number(body.model_weight))?Number(body.model_weight):0.2));
-  const minHistory=Math.max(2,Math.min(8,Number(body.min_history)||4));
+  const minHistory=Math.max(2,Math.min(8,Number(body.min_history)||2));
   if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to)return json({error:"Tarih aralığı geçersiz."},400);
   const matches:any[]=[];
   for(let offset=0;offset<10000;offset+=1000){
