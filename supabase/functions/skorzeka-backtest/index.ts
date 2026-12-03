@@ -109,12 +109,16 @@ Deno.serve(async(req:Request)=>{
   const to=body.to?new Date(body.to):new Date();
   const limit=Math.max(20,Math.min(250,Number(body.limit)||150));
   if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to)return json({error:"Tarih aralığı geçersiz."},400);
-  const {data:all,error}=await db.from("matches")
-    .select("id,league_id,home_team_id,away_team_id,kickoff_at,home_score,away_score,status")
-    .eq("status","finished").not("home_score","is",null).not("away_score","is",null)
-    .lt("kickoff_at",to.toISOString()).order("kickoff_at",{ascending:true}).range(0,9999);
-  if(error)return json({error:"Geçmiş maçlar alınamadı: "+error.message},500);
-  const matches=all||[];
+  const matches:any[]=[];
+  for(let offset=0;offset<10000;offset+=1000){
+    const {data,error}=await db.from("matches")
+      .select("id,league_id,home_team_id,away_team_id,kickoff_at,home_score,away_score,status")
+      .eq("status","finished").not("home_score","is",null).not("away_score","is",null)
+      .lt("kickoff_at",to.toISOString()).order("kickoff_at",{ascending:true}).range(offset,offset+999);
+    if(error)return json({error:"Geçmiş maçlar alınamadı: "+error.message},500);
+    matches.push(...(data||[]));
+    if(!data||data.length<1000)break;
+  }
   if(!matches.length)return json({error:"Geriye dönük test için tamamlanmış maç bulunamadı."},422);
   const teamHistory=new Map<string,any[]>(),leagueHistory=new Map<string,any[]>(),elo:Record<string,number>={};
   const market:any={oneXTwo:[],total:[],btts:[]};
