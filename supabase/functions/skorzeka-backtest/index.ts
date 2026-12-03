@@ -55,16 +55,23 @@ function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory
   const lambdaAway=Math.max(0.15,Math.min(4.5,leagueAway*(aGF/Math.max(leagueAway,0.25))*(hGA/Math.max(leagueAway,0.25))/eloFactor));
   const maxGoals=12, matrix:number[][]=[];
   let total=0,home=0,draw=0,away=0,over=0,btts=0;
+  const teamModelWeight=0.8;
+  const dcProbability=(homeLambda:number,awayLambda:number,hg:number,ag:number)=>{
+    let p=poisson(homeLambda,hg)*poisson(awayLambda,ag);
+    const rho=-0.06;
+    if(hg===0&&ag===0)p*=1-homeLambda*awayLambda*rho;
+    else if(hg===0&&ag===1)p*=1+homeLambda*rho;
+    else if(hg===1&&ag===0)p*=1+awayLambda*rho;
+    else if(hg===1&&ag===1)p*=1-rho;
+    return Math.max(0,p);
+  };
   for(let hg=0;hg<=maxGoals;hg++){
     matrix[hg]=[];
     for(let ag=0;ag<=maxGoals;ag++){
-      let p=poisson(lambdaHome,hg)*poisson(lambdaAway,ag);
-      const rho=-0.06;
-      if(hg===0&&ag===0)p*=1-lambdaHome*lambdaAway*rho;
-      else if(hg===0&&ag===1)p*=1+lambdaHome*rho;
-      else if(hg===1&&ag===0)p*=1+lambdaAway*rho;
-      else if(hg===1&&ag===1)p*=1-rho;
-      matrix[hg][ag]=Math.max(0,p);total+=matrix[hg][ag];
+      const teamP=dcProbability(lambdaHome,lambdaAway,hg,ag);
+      const leagueP=dcProbability(leagueHome,leagueAway,hg,ag);
+      matrix[hg][ag]=teamModelWeight*teamP+(1-teamModelWeight)*leagueP;
+      total+=matrix[hg][ag];
     }
   }
   for(let hg=0;hg<=maxGoals;hg++)for(let ag=0;ag<=maxGoals;ag++){
