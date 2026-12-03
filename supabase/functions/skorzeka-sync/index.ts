@@ -397,6 +397,69 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // Import historical goal-minute events from the free 2026/27 compilation.
+    // This is a post-match timeline only; it is not a live event feed.
+    let goalEventsUpserted = 0;
+    for (const leagueSource of [
+      { key: "ENG_1_premier-league", name: "Premier League" },
+      { key: "ESP_1_la-liga", name: "La Liga" },
+      { key: "GER_1_bundesliga", name: "Bundesliga" },
+      { key: "ITA_1_serie-a", name: "Serie A" },
+      { key: "FRA_1_ligue-1", name: "Ligue 1" },
+      { key: "UEFA_1_champions-league", name: "UEFA Champions League" },
+      { key: "UEFA_1_europa-league", name: "UEFA Europa League" },
+      { key: "UEFA_1_conference-league", name: "UEFA Conference League" }
+    ]) {
+      const localLeague: any = leagueByName.get(norm(leagueSource.name));
+      if (!localLeague?.id) continue;
+      const response = await fetch("https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/" +
+        leagueSource.key + "/goals_2627.csv", { headers: { "Accept": "text/csv" }, signal: AbortSignal.timeout(15000) });
+      if (response.status === 404) continue;
+      if (!response.ok) { errors.push("Open-Matchday gol dakikaları " + leagueSource.name + ": HTTP " + response.status); continue; }
+      const goalRows = parseCsv(await response.text());
+      const { data: finishedMatches, error: finishedError } = await db.from("matches")
+        .select("id,home_team_id,away_team_id,kickoff_at").eq("league_id", localLeague.id)
+        .eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null);
+      if (finishedError) throw new Error(leagueSource.name + " maç olayları okunamadı: " + finishedError.message);
+      const matchByKey = new Map<string, any>();
+      for (const match of finishedMatches || []) {
+        const key = [new Date(match.kickoff_at).toISOString().slice(0,10),
+          norm(teamNameById.get(match.home_team_id) || ""), norm(teamNameById.get(match.away_team_id) || "")].join("|");
+        matchByKey.set(key, match);
+      }
+      const eventRows: any[] = [];
+      const seenGoals = new Map<string, number>();
+      for (const row of goalRows) {
+        if (!row.date || !row.home || !row.away || !row.minute) continue;
+        const matchKey = [row.date, norm(row.home), norm(row.away)].join("|");
+        const match = matchByKey.get(matchKey);
+        if (!match) continue;
+        const minuteText = String(row.minute).trim();
+        const minuteMatch = minuteText.match(/^(\d{1,3})(?:\+(\d{1,2}))?$/);
+        if (!minuteMatch) continue;
+        const minute = Number(minuteMatch[1]);
+        if (!Number.isInteger(minute) || minute < 0 || minute > 150) continue;
+        const sequenceKey = match.id + "|" + minuteText;
+        const sequence = (seenGoals.get(sequenceKey) || 0) + 1;
+        seenGoals.set(sequenceKey, sequence);
+        eventRows.push({
+          match_id: match.id, team_id: null, event_type: "goal", minute,
+          external_id: "openmatchday:goal:" + leagueSource.key + ":" + row.date + ":" +
+            norm(row.home) + ":" + norm(row.away) + ":" + minuteText + ":" + sequence,
+          details: {
+            source: "openmatchday", scorer: row.scorer || null, added_time: minuteMatch[2] ? Number(minuteMatch[2]) : null,
+            score_home: parseStat(row.score_home), score_away: parseStat(row.score_away),
+            scoring_team: null, note: "Gol dakikası mevcut; golü atan taraf kaynakta belirtilmediği için takım eşleştirilmedi."
+          }
+        });
+      }
+      for (const batch of chunks(eventRows, 150)) {
+        const { error } = await db.from("match_events").upsert(batch, { onConflict: "external_id" });
+        if (error) throw new Error(leagueSource.name + " gol olayları kaydedilemedi: " + error.message);
+        goalEventsUpserted += batch.length;
+      }
+    }
+
     const completedRows = matchRows.filter(m => m.status === "finished" && m.home_score !== null && m.away_score !== null);
     if (completedRows.length) {
       const ids = completedRows.map(m => m.external_id);
@@ -409,7 +472,8 @@ Deno.serve(async (req: Request) => {
       finished_at: new Date().toISOString(), status: finalStatus,
       events_seen: seen, events_inserted: inserted, events_updated: updated,
       details: {
-        source, team_count: teams.length, saved_match_count: matchRows.length, statistics_rows_upserted: statisticsRowsUpserted,
+        source, team_count: teams.length, saved_match_count: matchRows.length,
+        statistics_rows_upserted: statisticsRowsUpserted, goal_events_upserted: goalEventsUpserted,
         supplemental_source: "open-matchday (non-commercial; attribution in README)",
         statistics_competitions: ["Süper Lig","Primeira Liga","Premier League","La Liga","Bundesliga","Serie A","Ligue 1","Eredivisie","UEFA Champions League","UEFA Europa League","UEFA Conference League"],
         errors, window_diagnostics: windowDiagnostics,
@@ -421,6 +485,7 @@ Deno.serve(async (req: Request) => {
     }).eq("id", syncRow.id);
     return json({
       ok: true, source, status: finalStatus, matches_seen: seen, inserted, updated, teams: teams.length,
+      statistics_rows_upserted: statisticsRowsUpserted, goal_events_upserted: goalEventsUpserted,
       errors,
       coverage: source === "openligadb" ? ["Bundesliga","Premier League","UEFA Champions League"] : syncedCompetitions,
       requires_openfoot_key_for_broader_coverage: source === "openligadb",
