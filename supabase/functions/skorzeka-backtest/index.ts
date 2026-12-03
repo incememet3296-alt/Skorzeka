@@ -97,7 +97,7 @@ Deno.serve(async(req:Request)=>{
   const {data:userData,error:authError}=await auth.auth.getUser(token);
   if(authError||!userData.user)return json({error:"Oturum doğrulanamadı."},401);
   const db=createClient(url,service,{auth:{persistSession:false}});
-  const {data:isAdmin,error:adminError}=await db.rpc("is_skorzeka_admin");
+  const {data:isAdmin,error:adminError}=await auth.rpc("is_skorzeka_admin");
   if(adminError||isAdmin!==true)return json({error:"Bu geriye dönük test yalnızca yöneticilere açıktır."},403);
   let body:any={};try{body=await req.json();}catch{}
   const from=body.from?new Date(body.from):new Date(Date.now()-180*86400000);
