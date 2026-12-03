@@ -74,6 +74,9 @@ Deno.serve(async (req: Request) => {
   const { data: match, error: matchError } = await db.from("matches").select("*").eq("id", matchId).maybeSingle();
   if (matchError || !match) return json({ error: "Maç bulunamadı." }, 404);
   if (match.status === "finished") return json({ error: "Bu karşılaşma tamamlandı. Maç sonrası değerlendirme bölümünü kullanın." }, 409);
+  if (match.status !== "scheduled" || new Date(match.kickoff_at).getTime() <= Date.now()) {
+    return json({ error: "Maçın başlama zamanı geçmiş veya karşılaşma analiz için uygun durumda değil. Yalnızca başlamamış maçlar analiz edilir." }, 409);
+  }
 
   const { data: teams, error: teamsError } = await db.from("teams").select("id,name").in("id", [match.home_team_id, match.away_team_id]);
   if (teamsError) return json({ error: "Takım bilgileri alınamadı." }, 500);
