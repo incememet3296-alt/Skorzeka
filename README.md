@@ -9,7 +9,7 @@ Skorzeka, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık ür
 - **Maç merkezi:** Supabase veritabanındaki fikstürleri takım, lig ve tarihe göre listeleme.
 - **Takip listem:** Kullanıcılar maçları kişisel listelerine ekleyebilir; kayıtlar hesap bazında korunur.
 - **Fikstür senkronizasyonu:** Sezon verileri tarih aralıkları ve sağlayıcının sayfalama imkânı üzerinden alınır; günlük merkezi güncelleme çalışır.
-- **Canlı skor senkronizasyonu:** OpenFoot Starter ile canlı maç skoru/dakikası 15 dakikada bir sunucu tarafında kontrol edilir; arayüz 30 saniyede bir yenilenir.
+- **Canlı skor senkronizasyonu:** OpenFoot Starter ile canlı maç skoru/dakikası 30 dakikada bir sunucu tarafında kontrol edilir; arayüz 30 saniyede bir yenilenir.
 - **Maç öncesi analiz:** Maç seçilerek sunucu tarafında Poisson, Dixon–Coles ve Elo birleşimiyle olasılık raporu oluşturulur.
 - **Tahmin arşivi:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları saklanır.
 - **Sonuç değerlendirme:** Maç tamamlanıp skor güncellendiğinde bekleyen tahminler otomatik sonuçlandırılır.
