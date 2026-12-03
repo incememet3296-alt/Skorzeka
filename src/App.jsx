@@ -21,7 +21,7 @@ const navGroups = [
     { id: "postmatch", label: "Maç Sonrası Analiz", icon: ClipboardCheck }
   ]},
   { title: "PERFORMANS", items: [
-    { id: "accuracy", label: "Tahmin Başarısı", icon: ChartNoAxesCombined },
+    { id: "accuracy", label: "Tahmin Başarısı", icon: BarChart3 },
     { id: "insights", label: "İstatistik Merkezi", icon: BarChart3 },
     { id: "saved", label: "Takip Listem", icon: HeartPulse }
   ]}
