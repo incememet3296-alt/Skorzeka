@@ -10,7 +10,10 @@ const sources=[
  {code:"es.1",name:"La Liga",country:"İspanya"},
  {code:"de.1",name:"Bundesliga",country:"Almanya"},
  {code:"it.1",name:"Serie A",country:"İtalya"},
- {code:"fr.1",name:"Ligue 1",country:"Fransa"}
+ {code:"fr.1",name:"Ligue 1",country:"Fransa"},
+ {code:"nl.1",name:"Eredivisie",country:"Hollanda"},
+ {code:"pt.1",name:"Primeira Liga",country:"Portekiz"},
+ {code:"tr.1",name:"Süper Lig",country:"Türkiye"}
 ];
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
