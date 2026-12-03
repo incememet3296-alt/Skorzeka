@@ -1,0 +1,10 @@
+{
+  "name": "Skorzeka - Akıllı Maç Analizi",
+  "short_name": "Skorzeka",
+  "description": "Maç öncesi, canlı maç ve maç sonrası futbol analiz platformu.",
+  "lang": "tr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080d18",
+  "theme_color": "#080d18"
+}
