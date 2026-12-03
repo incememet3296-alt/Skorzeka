@@ -12,7 +12,7 @@ const teamAliases: Record<string,string> = {
   "man city":"manchester city","man utd":"manchester united","manchester utd":"manchester united",
   "newcastle united":"newcastle","tottenham hotspur":"tottenham","spurs":"tottenham",
   "wolves":"wolverhampton wanderers","west ham":"west ham united",
-  "atl madrid":"atletico madrid","atl madrid":"atletico madrid","betis":"real betis",
+  "atl madrid":"atletico madrid","betis":"real betis",
   "dortmund":"borussia dortmund","hoffenheim":"tsg hoffenheim","inter":"inter milan",
   "napoli":"napoli","psg":"paris saint germain","ath bilbao":"athletic club",
   "brighton":"brighton hove albion","bournemouth":"bournemouth",
