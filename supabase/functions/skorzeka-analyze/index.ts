@@ -124,7 +124,7 @@ Deno.serve(async (req: Request) => {
   const summarizeStats = (teamId: string) => {
     const rows = (statsRows || []).filter((row: any) => row.team_id === teamId);
     const average = (key: string) => {
-      const values = rows.map((row: any) => Number(row.stats?.[key])).filter((value: number) => Number.isFinite(value));
+      const values = rows.map((row: any) => row.stats?.[key]).filter((raw: any) => raw !== null && raw !== undefined && raw !== "").map((raw: any) => Number(raw)).filter((value: number) => Number.isFinite(value));
       return values.length ? Number((values.reduce((sum: number, value: number) => sum + value, 0) / values.length).toFixed(1)) : null;
     };
     return {
@@ -221,7 +221,7 @@ Deno.serve(async (req: Request) => {
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
-    model_note: "Poisson + Dixon-Coles + global chronological Elo. All probabilities derive from one score distribution; estimates are not guarantees."
+    model_note: "Poisson + Dixon–Coles + kronolojik genel Elo. Tüm olasılıklar aynı skor dağılımından hesaplanır; tahminler kesin sonuç değildir. Ücretsiz kaynaklarda xG, kadro ve sakatlık kapsamı bulunmadığından modele eklenmemiştir."
   };
   const { data: run, error: runError } = await db.from("analysis_runs").insert({
     match_id: match.id, model_name: "Skorzeka Poisson-DC-Elo v1", analysis_type: "pre_match",
