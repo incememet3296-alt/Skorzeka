@@ -32,7 +32,7 @@ OpenLigaDB verisi topluluk tarafından güncellenir; eksik veya gecikmeli sonuç
 
 ### Tarihsel arşiv ve ücretsiz istatistikler
 
-- **OpenFootball football.json (CC0-1.0):** 2023/24, 2024/25 ve 2025/26 sezonlarında Premier League, La Liga, Bundesliga, Serie A ve Ligue 1 maç sonuçları arşive alınır. Kamu malı lisansı nedeniyle tarihsel skor verisi araştırma ve model testi için kullanılabilir.
+- **OpenFootball football.json (CC0-1.0):** 2023/24, 2024/25 ve 2025/26 sezonlarında Premier League, La Liga, Bundesliga, Serie A, Ligue 1, Eredivisie, Primeira Liga ve Süper Lig maç sonuçları arşive alınır. Kamu malı lisansı nedeniyle tarihsel skor verisi araştırma ve model testi için kullanılabilir.
 - **Open-Matchday:** 2026/27 sezonunda 75 yarışma için fikstür, sonuç, gol dakikaları ve bazı liglerde şut, isabetli şut, korner, faul ve kart verileri sunar. Kaynak yalnızca bilgilendirme ve ticari olmayan kullanım içindir; kapsam her ligde aynı değildir. Ticari kullanıma geçilirse bu kaynağın kullanımı ayrıca lisans açısından yeniden değerlendirilmelidir.
 - **Fantasy Premier League public API:** Premier League oyuncularının sakat, şüpheli, cezalı ve uygunluk durumlarını ücretsiz sağlar. Bu kaynak yalnızca İngiltere Premier League kapsamındadır; diğer liglerde oyuncu eksikleri gösterilmez.
 - **OpenLigaDB:** Bundesliga, Premier League ve Şampiyonlar Ligi için anahtarsız topluluk fikstür kaynağıdır.
