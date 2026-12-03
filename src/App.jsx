@@ -6,7 +6,7 @@ import {
   Home, Menu, Search, Settings2, ShieldCheck, Sparkles, Target,
   TrendingUp, Trophy, X, Radio, ClipboardCheck, BrainCircuit, HeartPulse,
   CloudSun, Users, CircleDot, Timer, RefreshCw, Zap, ScanSearch,
-  SlidersHorizontal, CircleCheck, AlertTriangle
+  SlidersHorizontal, CircleCheck, AlertTriangle, Download, UserPlus, UserCheck
 } from "lucide-react";
 
 const nav = [
@@ -91,9 +91,64 @@ function AuthScreen() {
   </div>;
 }
 
+
+function formatAdminNumber(value) {
+  return new Intl.NumberFormat("tr-TR").format(Number(value || 0));
+}
+
+function MiniBars({ title, items = [] }) {
+  const max = Math.max(1, ...items.map(item => Number(item.count || 0)));
+  const total = items.reduce((sum, item) => sum + Number(item.count || 0), 0);
+  return <section className="surface admin-chart">
+    <div className="admin-chart-head"><div><span className="eyebrow">SON 7 GÜN</span><h2>{title}</h2></div><strong>{formatAdminNumber(total)}</strong></div>
+    <div className="chart-bars">{items.map(item => <div className="chart-bar-wrap" key={item.date}>
+      <div className="chart-bar-track"><div className="chart-bar-fill" style={{ height: String(Math.max(5, Number(item.count || 0) / max * 100)) + "%" }}/></div>
+      <b>{formatAdminNumber(item.count)}</b>
+      <small>{new Intl.DateTimeFormat("tr-TR", { weekday: "short" }).format(new Date(item.date + "T12:00:00"))}</small>
+    </div>)}</div>
+  </section>;
+}
+
+function AdminDashboard({ data, loading, error, onRefresh }) {
+  const users = data?.recent_users || [];
+  return <>
+    <PageTitle eyebrow="ADMIN CONTROL CENTER / 08" title="Yönetim" accent="paneli." desc="Skorzeka kullanıcılarını, kayıtları ve uygulama yüklemelerini tek merkezden takip et." right={<button className="btn-secondary" onClick={onRefresh}><RefreshCw size={15}/> Verileri yenile</button>}/>
+    {error && <div className="admin-error"><AlertTriangle size={17}/>{error}</div>}
+    {loading && !data ? <div className="surface admin-loading">Yönetim verileri yükleniyor...</div> : <>
+      <div className="admin-metrics">
+        <Metric label="PWA uygulama yüklemesi" value={formatAdminNumber(data?.pwa_installs_total)} note={formatAdminNumber(data?.pwa_install_users) + " farklı kullanıcı"} icon={Download}/>
+        <Metric label="Toplam kayıtlı kullanıcı" value={formatAdminNumber(data?.users_total)} note="Tüm üyelikler" icon={Users} tone="violet"/>
+        <Metric label="Son 7 gün yeni kayıt" value={formatAdminNumber(data?.users_new_7d)} note="Yeni oluşturulan hesaplar" icon={UserPlus} tone="blue"/>
+        <Metric label="Son 7 gün yükleme" value={formatAdminNumber(data?.pwa_installs_7d)} note="Yeni PWA yüklemeleri" icon={Download} tone="amber"/>
+        <Metric label="Aktif hesap" value={formatAdminNumber(data?.users_active)} note="Kullanıma açık üyelikler" icon={UserCheck}/>
+        <Metric label="Askıya alınmış" value={formatAdminNumber(data?.users_suspended)} note="Erişimi kısıtlanan hesaplar" icon={ShieldCheck} tone="amber"/>
+      </div>
+      <div className="admin-chart-grid">
+        <MiniBars title="Günlük yeni kayıt" items={data?.daily_signups || []}/>
+        <MiniBars title="Günlük uygulama yüklemesi" items={data?.daily_installs || []}/>
+      </div>
+      <section className="surface admin-users">
+        <div className="admin-chart-head"><div><span className="eyebrow">ÜYELİK YÖNETİMİ</span><h2>Son kayıt olan kullanıcılar</h2></div><Badge tone="neutral">{formatAdminNumber(data?.users_total)} ÜYE</Badge></div>
+        {users.length ? <div className="admin-user-list">{users.map((user, index) => <div className="admin-user-row" key={(user.email || "user") + "-" + index}>
+          <div className="admin-user-avatar">{(user.email || "?").slice(0,1).toUpperCase()}</div>
+          <div className="admin-user-main"><b>{user.email || "E-posta bilgisi yok"}</b><small>Kayıt: {user.created_at ? new Date(user.created_at).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" }) : "—"}</small></div>
+          <div className="admin-user-meta"><Badge tone={user.account_status === "active" ? "neutral" : "amber"}>{user.account_status === "active" ? "AKTİF" : "ASKIDA"}</Badge><small>{user.last_sign_in_at ? "Son giriş: " + new Date(user.last_sign_in_at).toLocaleDateString("tr-TR") : "Henüz giriş yapmadı"}</small></div>
+        </div>)}</div> : <div className="admin-empty">Henüz kayıtlı kullanıcı bulunmuyor.</div>}
+      </section>
+      <div className="admin-footnote"><ShieldCheck size={15}/> Bu panel yalnızca yönetici hesabına açıktır. Yükleme sayısı, PWA olarak kurulup oturum açmış cihazları gösterir; Play Store indirmesi değildir.</div>
+      <div className="admin-updated">Son güncelleme: {data?.generated_at ? new Date(data.generated_at).toLocaleString("tr-TR") : "—"}</div>
+    </>}
+  </>;
+}
+
 function App() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const isAdmin = session?.user?.app_metadata?.role === "admin";
+  const [adminData, setAdminData] = useState(null);
+  const [adminLoading, setAdminLoading] = useState(false);
+  const [adminError, setAdminError] = useState("");
+  const [adminRefresh, setAdminRefresh] = useState(0);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthLoading(false); });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
@@ -110,8 +165,44 @@ function App() {
   const [analysisTab, setAnalysisTab] = useState("overview");
   const [saved, setSaved] = useState(false);
 
-  const current = nav.flatMap(g => g.items).find(x => x.id === active)?.label || "Genel Bakış";
-  const filteredNav = useMemo(() => nav, []);
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    const recordInstall = async (force = false) => {
+      if (!force && !isStandalone()) return;
+      try {
+        let installId = window.localStorage.getItem("skorzeka_pwa_install_id");
+        if (!installId) {
+          installId = window.crypto.randomUUID();
+          window.localStorage.setItem("skorzeka_pwa_install_id", installId);
+        }
+        const { error } = await supabase.rpc("skorzeka_record_install", { p_install_id: installId });
+        if (error) console.warn("Skorzeka install analytics:", error.message);
+      } catch (error) {
+        console.warn("Skorzeka install analytics unavailable:", error);
+      }
+    };
+    recordInstall();
+    const onInstalled = () => recordInstall(true);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => window.removeEventListener("appinstalled", onInstalled);
+  }, [session?.user?.id]);
+
+  useEffect(() => {
+    if (!session?.user?.id || !isAdmin || active !== "admin") return;
+    let cancelled = false;
+    setAdminLoading(true);
+    setAdminError("");
+    supabase.rpc("skorzeka_admin_overview").then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) setAdminError(error.message || "Yönetim verileri alınamadı.");
+      else setAdminData(data);
+    }).finally(() => { if (!cancelled) setAdminLoading(false); });
+    return () => { cancelled = true; };
+  }, [session?.user?.id, isAdmin, active, adminRefresh]);
+
+  const current = (isAdmin ? [...nav, { section: "YÖNETİM", items: [{ id: "admin", label: "Yönetim Paneli", icon: ShieldCheck }] }] : nav).flatMap(g => g.items).find(x => x.id === active)?.label || "Genel Bakış";
+  const filteredNav = useMemo(() => isAdmin ? [...nav, { section: "YÖNETİM", items: [{ id: "admin", label: "Yönetim Paneli", icon: ShieldCheck }] }] : nav, [isAdmin]);
   const go = id => { setActive(id); setMobileOpen(false); setReport(null); };
   const startAnalysis = e => {
     e.preventDefault();
@@ -125,7 +216,7 @@ function App() {
       <div className="brand"><div className="brand-logo"><Activity size={22}/></div><div><b>SKOR<span>ZEKA</span></b><small>FOOTBALL INTELLIGENCE</small></div><button className="close-mobile" onClick={() => setMobileOpen(false)}><X size={19}/></button></div>
       <div className="workspace"><span className="workspace-label">WORKSPACE</span><div className="workspace-select"><div className="workspace-avatar">S</div><span><b>Skorzeka Studio</b><small>Analiz çalışma alanı</small></span><ChevronDown size={15}/></div></div>
       {filteredNav.map(group => <div className="nav-group" key={group.section}><span className="nav-label">{group.section}</span>{group.items.map(item => <button key={item.id} className={active === item.id ? "nav-link selected" : "nav-link"} onClick={() => go(item.id)}><item.icon size={17}/><span>{item.label}</span>{item.id === "live" && <i className="live-tag">LIVE</i>}</button>)}</div>)}
-      <div className="sidebar-bottom"><div className="sidebar-help"><div className="help-symbol"><CircleHelp size={17}/></div><b>Skorzeka nasıl çalışır?</b><p>Veri kaynakları, modeller ve analiz metodolojisini keşfet.</p><button onClick={() => go("insights")}>Sistemi keşfet <ArrowUpRight size={14}/></button></div><div className="profile-row"><div className="profile-avatar">SZ</div><span><b>Skorzeka Kullanıcısı</b><small>Proje ön izlemesi</small></span><Settings2 size={16}/></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-help"><div className="help-symbol"><CircleHelp size={17}/></div><b>Skorzeka nasıl çalışır?</b><p>Veri kaynakları, modeller ve analiz metodolojisini keşfet.</p><button onClick={() => go("insights")}>Sistemi keşfet <ArrowUpRight size={14}/></button></div><div className="profile-row"><div className="profile-avatar">SZ</div><span><b>{session.user.user_metadata?.display_name || session.user.email}</b><small>{isAdmin ? "Yönetici hesabı" : "Üye hesabı"}</small></span><Settings2 size={16}/></div></div>
     </aside>
     {mobileOpen && <button className="scrim" aria-label="Menüyü kapat" onClick={() => setMobileOpen(false)}/>}
     <main className="main">
@@ -138,6 +229,7 @@ function App() {
           <div className="phase-grid">{phases.map(p => <button className="phase-card" key={p.id} onClick={() => go(p.id)}><div className={`phase-icon ${p.color}`}><p.icon size={20}/></div><div className="phase-copy"><span>{p.n} / ANALİZ MODÜLÜ</span><b>{p.title}</b><small>{p.desc}</small></div><ArrowUpRight size={16}/></button>)}</div>
           <div className="dashboard-grid"><section className="surface"><Section eyebrow="MAÇ MERKEZİ" title="Karşılaşma ara" action={<button className="text-action" onClick={() => go("matches")}>Tüm maçlar <ChevronRight size={14}/></button>}/><div className="search-field"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Takım, lig veya karşılaşma ara..."/><kbd>⌕</kbd></div><Empty icon={CalendarDays} title="Fikstür verisi henüz bağlı değil" desc="Ligler, maç saatleri ve karşılaşma listesi güvenilir futbol veri kaynağı bağlandığında burada otomatik görüntülenecek." label="CANLI FİKSTÜR BEKLENİYOR"/></section><section className="surface methodology"><Section eyebrow="ANALİZ MOTORU" title="Veriden içgörüye"/><div className="method-list"><div><span>01</span><div><b>Veri toplama</b><small>Fikstür, takım, oyuncu ve maç olayları</small></div><Badge tone="neutral">Kaynak</Badge></div><div><span>02</span><div><b>Modelleme</b><small>Poisson, Dixon–Coles ve Elo</small></div><Badge tone="neutral">Motor</Badge></div><div><span>03</span><div><b>Doğrulama</b><small>Kalibrasyon ve kronolojik test</small></div><Badge tone="neutral">Kalite</Badge></div></div><div className="method-note"><ShieldCheck size={17}/><p>Veri kaynağı bağlanmadan tahmin veya başarı oranı üretilmez.</p></div></section></div>
         </>}
+        {active === "admin" && isAdmin && <AdminDashboard data={adminData} loading={adminLoading} error={adminError} onRefresh={() => setAdminRefresh(value => value + 1)}/>}
         {active === "matches" && <><PageTitle eyebrow="MATCH CENTER / 01" title="Maç" accent="merkezi." desc="Fikstürleri keşfet, karşılaşmaları filtrele ve analiz için seç." right={<Badge tone="amber">FİKSTÜR API BEKLENİYOR</Badge>}/><div className="surface"><div className="match-filters"><div className="search-field"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Takım veya lig ara..."/></div><button className="btn-secondary"><Filter size={15}/> Filtreler</button><button className="btn-secondary"><CalendarDays size={15}/> Tarih seç</button></div><Empty icon={CalendarDays} title="Henüz karşılaşma verisi alınmıyor" desc="Maç merkezi; ülke, lig, tarih ve takım filtreleriyle gerçek fikstürü listeleyecek. Bir maçı seçtiğinde aynı maçın detaylı analizine geçebileceksin."/></div></>}
         {active === "prematch" && <><PageTitle eyebrow="PRE-MATCH INTELLIGENCE / 02" title="Maç öncesi" accent="analiz." desc="Karşılaşmayı tanımla. Skorzeka; takım gücünü, gol beklentisini, kadroyu ve maç koşullarını tek raporda birleştirecek."/><div className="analysis-layout"><section className="surface form-surface"><div className="surface-heading"><div><span className="eyebrow">YENİ ANALİZ OLUŞTUR</span><h2>Karşılaşma bilgileri</h2><p>Analiz için maçın temel bilgilerini gir.</p></div><div className="heading-icon"><Target size={20}/></div></div><form onSubmit={startAnalysis} className="match-form"><label>EV SAHİBİ<input value={home} onChange={e => setHome(e.target.value)} placeholder="Örn. Galatasaray" required/></label><div className="versus">VS</div><label>DEPLASMAN<input value={away} onChange={e => setAway(e.target.value)} placeholder="Örn. Fenerbahçe" required/></label><label>LİG / ORGANİZASYON<input value={competition} onChange={e => setCompetition(e.target.value)} placeholder="Örn. Trendyol Süper Lig"/></label><label>MAÇ TARİHİ<input type="date" value={matchDate} onChange={e => setMatchDate(e.target.value)}/></label><button className="btn-primary submit-analysis" type="submit"><Sparkles size={16}/> Analiz raporu oluştur <ArrowUpRight size={15}/></button></form>{report && <div className="report-state"><div className="report-state-head"><CircleCheck size={19}/><b>Analiz talebi oluşturuldu</b></div><h3>{report.home} <span>–</span> {report.away}</h3><small>{report.competition || "Lig belirtilmedi"} {report.date ? "· " + report.date : ""}</small><p>Bu karşılaşma için analiz taslağı hazır. Gerçek takım istatistikleri, sakatlıklar, xG ve olasılıkları hesaplamak için maç veri sağlayıcısı henüz bağlanmadı. Bu nedenle sahte tahmin gösterilmiyor.</p><Badge tone="amber">GERÇEK VERİ BEKLENİYOR</Badge></div>}</section><aside className="surface checklist"><span className="eyebrow">RAPOR KAPSAMI</span><h2>Analiz katmanları</h2>{[{i:TrendingUp,t:"Takım gücü",d:"Form, Elo ve saha avantajı"},{i:Goal,t:"Gol profili",d:"xG, xGA ve gol dağılımı"},{i:Users,t:"Kadro & taktik",d:"Eksikler, diziliş ve eşleşmeler"},{i:CloudSun,t:"Maç koşulları",d:"Dinlenme, hava ve seyahat"},{i:BarChart3,t:"Olasılık modelleri",d:"1X2, gol, KG ve skor"},{i:ShieldCheck,t:"Risk analizi",d:"Veri kalitesi ve belirsizlik"}].map((x,i)=><div className="check-row" key={i}><span><x.i size={16}/></span><div><b>{x.t}</b><small>{x.d}</small></div><ChevronRight size={15}/></div>)}</aside></div><Section eyebrow="MODEL MİMARİSİ" title="Tek tahmin değil, birden fazla model"/><div className="model-grid"><div className="model-card"><b>Poisson</b><small>Gol sayısı ve skor olasılıkları</small></div><div className="model-card"><b>Dixon–Coles</b><small>Düşük skorlu maç düzeltmesi</small></div><div className="model-card"><b>Elo Rating</b><small>Rakip gücüne göre takım seviyesi</small></div><div className="model-card"><b>Ensemble ML</b><small>Yeterli veri oluştuğunda model birleşimi</small></div></div></>}
         {active === "live" && <><PageTitle eyebrow="LIVE INTELLIGENCE / 03" title="Canlı maç" accent="takibi." desc="Maçın akışını olay bazında izle; skor, tempo ve saha içi verilerle olasılıkları güncelle." right={<Badge tone="red"><span className="live-dot"/> CANLI AKIŞ BAĞLI DEĞİL</Badge>}/><Empty icon={Radio} title="Canlı veri akışı bekleniyor" desc="Skor, dakika, şutlar, isabetli şutlar, xG, tehlikeli ataklar, korner, kart ve oyuncu değişiklikleri canlı API bağlantısından alınacak."/><div className="feature-grid"><div className="feature"><Timer/><b>Olay zaman çizelgesi</b><small>Gol, VAR, kart, değişiklik ve devre bilgisi</small></div><div className="feature"><Activity/><b>Canlı performans</b><small>Şut, xG akışı, baskı ve atak yoğunluğu</small></div><div className="feature"><RefreshCw/><b>Dinamik olasılık</b><small>Maç durumuna göre yeniden hesaplama</small></div></div><div className="notice"><AlertTriangle size={17}/><p>Canlı model yalnızca o ana kadar bilinen verileri kullanacak. Maç bittikten sonra oluşan veriler geçmiş canlı tahminlere sızdırılmayacak.</p></div></>}
