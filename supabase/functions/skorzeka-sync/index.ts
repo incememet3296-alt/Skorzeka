@@ -129,25 +129,34 @@ Deno.serve(async (req: Request) => {
         const season = String(startYear) + "/" + String((startYear + 1) % 100).padStart(2, "0");
         // OpenFoot season responses can be capped. Split the season into four
         // non-overlapping date windows so later fixtures are not silently omitted.
-        const windows = [
+        const windows: Array<[string, string]> = [
           [startYear + "-08-01", startYear + "-10-31"],
           [startYear + "-11-01", (startYear + 1) + "-01-31"],
           [(startYear + 1) + "-02-01", (startYear + 1) + "-04-30"],
           [(startYear + 1) + "-05-01", (startYear + 1) + "-07-31"]
         ];
         let competitionHadData = false;
-        for (const [dateFrom, dateTo] of windows) {
+        const windowResults = await Promise.all(windows.map(async ([dateFrom, dateTo]) => {
           const query = new URLSearchParams({
             competition: competition.id, season, date_from: dateFrom, date_to: dateTo
           });
-          const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
-            headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }
-          });
-          if (!response.ok) {
-            errors.push("OpenFoot " + localLeague.name + " (" + dateFrom + "–" + dateTo + "): HTTP " + response.status);
+          try {
+            const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
+              headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey }
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) return { dateFrom, dateTo, error: "HTTP " + response.status };
+            return { dateFrom, dateTo, payload };
+          } catch (error) {
+            return { dateFrom, dateTo, error: String(error) };
+          }
+        }));
+        for (const result of windowResults) {
+          if (result.error) {
+            errors.push("OpenFoot " + localLeague.name + " (" + result.dateFrom + "–" + result.dateTo + "): " + result.error);
             continue;
           }
-          const payload = await response.json();
+          const payload = result.payload || {};
           if (payload.meta?.unavailable?.length) {
             errors.push("OpenFoot " + localLeague.name + ": veri sağlayıcı bu dönemi sunmuyor.");
           }
@@ -205,7 +214,10 @@ Deno.serve(async (req: Request) => {
       if (error) throw new Error("Takımlar kaydedilemedi: " + error.message);
       for (const row of data || []) teamIdByExternal.set(row.external_id, row.id);
     }
-    const externalIds = pendingMatches.map(m => m.external_id);
+    // Date-window responses can overlap when an upstream provider normalizes
+    // boundaries. Keep one canonical row per provider match ID before upsert.
+    const uniquePendingMatches = [...new Map(pendingMatches.map(m => [m.external_id, m])).values()];
+    const externalIds = uniquePendingMatches.map(m => m.external_id);
     const existing = new Set<string>();
     for (const batch of chunks(externalIds, 150)) {
       if (!batch.length) continue;
@@ -213,7 +225,7 @@ Deno.serve(async (req: Request) => {
       if (error) throw new Error("Mevcut maçlar kontrol edilemedi: " + error.message);
       for (const row of data || []) existing.add(row.external_id);
     }
-    const matchRows: any[] = pendingMatches.map(m => ({
+    const matchRows: any[] = uniquePendingMatches.map(m => ({
       external_id: m.external_id, league_id: m.league_id,
       home_team_id: teamIdByExternal.get(m.home_external_id),
       away_team_id: teamIdByExternal.get(m.away_external_id),
