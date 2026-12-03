@@ -460,6 +460,53 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // Free Premier League availability feed from the public Fantasy Premier League API.
+    // This covers only the English Premier League; other competitions remain explicitly unavailable.
+    let playerAvailabilityUpserted = 0;
+    try {
+      const fplResponse = await fetch("https://fantasy.premierleague.com/api/bootstrap-static/", {
+        headers: { "Accept": "application/json", "User-Agent": "Skorzeka/1.0" },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!fplResponse.ok) errors.push("Fantasy Premier League oyuncu uygunluğu: HTTP " + fplResponse.status);
+      else {
+        const fpl = await fplResponse.json();
+        const fplTeams = new Map((fpl.teams || []).map((team: any) => [team.id, team.name]));
+        const teamAliases: Record<string,string> = {
+          "manchester utd": "manchester united", "nott m forest": "nottingham forest",
+          "spurs": "tottenham hotspur", "wolves": "wolverhampton wanderers",
+          "newcastle": "newcastle united", "west ham": "west ham united",
+          "brighton": "brighton hove albion", "bournemouth": "afc bournemouth",
+          "leeds": "leeds united", "burnley": "burnley"
+        };
+        const statusMap: Record<string,string> = { a:"available", d:"doubtful", i:"injured", s:"suspended", u:"unavailable" };
+        const availabilityRows = (fpl.elements || []).map((player: any) => {
+          const fplTeamName = String(fplTeams.get(player.team) || "");
+          const lookupName = teamAliases[norm(fplTeamName)] || fplTeamName;
+          const teamId = teamIdByName.get(norm(lookupName)) || null;
+          const status = statusMap[String(player.status || "").toLowerCase()];
+          if (!player.id || !player.web_name || !status) return null;
+          const newsAdded = player.news_added ? new Date(player.news_added) : null;
+          return {
+            external_id: "fpl:player:" + player.id, player_name: player.web_name, team_id: teamId,
+            team_name: fplTeamName, competition: "Premier League", availability_status: status,
+            chance_of_playing: Number.isInteger(player.chance_of_playing_next_round) ? player.chance_of_playing_next_round : null,
+            news: player.news || null, source: "fantasy-premier-league",
+            source_updated_at: newsAdded && Number.isFinite(newsAdded.getTime()) ? newsAdded.toISOString() : null,
+            synced_at: new Date().toISOString(),
+            source_payload: { element_type: player.element_type, status: player.status, chance_of_playing_next_round: player.chance_of_playing_next_round }
+          };
+        }).filter(Boolean);
+        for (const batch of chunks(availabilityRows, 150)) {
+          const { error } = await db.from("player_availability").upsert(batch, { onConflict: "external_id" });
+          if (error) throw new Error("Oyuncu uygunluk kayıtları kaydedilemedi: " + error.message);
+          playerAvailabilityUpserted += batch.length;
+        }
+      }
+    } catch (availabilityError) {
+      errors.push("Fantasy Premier League oyuncu uygunluğu: " + String(availabilityError).slice(0,300));
+    }
+
     const completedRows = matchRows.filter(m => m.status === "finished" && m.home_score !== null && m.away_score !== null);
     if (completedRows.length) {
       const ids = completedRows.map(m => m.external_id);
@@ -474,6 +521,7 @@ Deno.serve(async (req: Request) => {
       details: {
         source, team_count: teams.length, saved_match_count: matchRows.length,
         statistics_rows_upserted: statisticsRowsUpserted, goal_events_upserted: goalEventsUpserted,
+        player_availability_upserted: playerAvailabilityUpserted,
         supplemental_source: "open-matchday (non-commercial; attribution in README)",
         statistics_competitions: ["Süper Lig","Primeira Liga","Premier League","La Liga","Bundesliga","Serie A","Ligue 1","Eredivisie","UEFA Champions League","UEFA Europa League","UEFA Conference League"],
         errors, window_diagnostics: windowDiagnostics,
@@ -486,6 +534,7 @@ Deno.serve(async (req: Request) => {
     return json({
       ok: true, source, status: finalStatus, matches_seen: seen, inserted, updated, teams: teams.length,
       statistics_rows_upserted: statisticsRowsUpserted, goal_events_upserted: goalEventsUpserted,
+      player_availability_upserted: playerAvailabilityUpserted,
       errors,
       coverage: source === "openligadb" ? ["Bundesliga","Premier League","UEFA Champions League"] : syncedCompetitions,
       requires_openfoot_key_for_broader_coverage: source === "openligadb",
