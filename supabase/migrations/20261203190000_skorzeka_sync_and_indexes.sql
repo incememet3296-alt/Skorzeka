@@ -152,6 +152,7 @@ create table if not exists public.user_favorites (
   unique(user_id, match_id)
 );
 create index if not exists user_favorites_user_created_idx on public.user_favorites(user_id, created_at desc);
+create index if not exists user_favorites_match_idx on public.user_favorites(match_id);
 alter table public.user_favorites enable row level security;
 drop policy if exists "Users read own match favorites" on public.user_favorites;
 create policy "Users read own match favorites" on public.user_favorites for select to authenticated using ((select auth.uid()) = user_id);
