@@ -4,130 +4,92 @@ import {
   ChevronRight, CircleHelp, Clock3, Database, Filter, Gauge, Goal,
   Home, Menu, Search, Settings2, ShieldCheck, Sparkles, Target,
   TrendingUp, Trophy, X, Radio, ClipboardCheck, BrainCircuit, HeartPulse,
-  CloudSun, Users, CircleDot, Timer, RefreshCw
+  CloudSun, Users, CircleDot, Timer, RefreshCw, Zap, ScanSearch,
+  ChartNoAxesCombined, SlidersHorizontal, CircleCheck, AlertTriangle
 } from "lucide-react";
 
-const demoMatches = [
-  { id: 1, league: "SÜPER LİG", time: "20:00", home: "Galatasaray", away: "Kasımpaşa", homeForm: "G G B G G", awayForm: "B M G B M", homeRank: 1, awayRank: 9 },
-  { id: 2, league: "PREMIER LEAGUE", time: "22:00", home: "Arsenal", away: "Brentford", homeForm: "G G G B G", awayForm: "M G B G B", homeRank: 2, awayRank: 11 },
-  { id: 3, league: "LA LIGA", time: "22:30", home: "Real Sociedad", away: "Getafe", homeForm: "B G M G B", awayForm: "M B G M B", homeRank: 7, awayRank: 15 }
-];
-
-const navGroups = [
-  { title: "ANA MENÜ", items: [
+const nav = [
+  { section: "ÇALIŞMA ALANI", items: [
     { id: "overview", label: "Genel Bakış", icon: Home },
-    { id: "prematch", label: "Maç Öncesi Analiz", icon: Target },
-    { id: "live", label: "Canlı Maç Analizi", icon: Radio },
-    { id: "postmatch", label: "Maç Sonrası Analiz", icon: ClipboardCheck }
+    { id: "matches", label: "Maç Merkezi", icon: CalendarDays },
+    { id: "prematch", label: "Maç Analizi", icon: ScanSearch },
+    { id: "live", label: "Canlı Takip", icon: Radio },
+    { id: "postmatch", label: "Maç Sonrası", icon: ClipboardCheck }
   ]},
-  { title: "PERFORMANS", items: [
-    { id: "accuracy", label: "Tahmin Başarısı", icon: BarChart3 },
-    { id: "insights", label: "İstatistik Merkezi", icon: BarChart3 },
+  { section: "İÇGÖRÜ & MODEL", items: [
+    { id: "accuracy", label: "Model Performansı", icon: ChartNoAxesCombined },
+    { id: "insights", label: "Veri Laboratuvarı", icon: Database },
     { id: "saved", label: "Takip Listem", icon: HeartPulse }
   ]}
 ];
 
-function Metric({ label, value, note, icon: Icon, tone = "blue" }) {
-  return <div className="metric-card"><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}><Icon size={17}/></span></div><div className="metric-value">{value}</div><div className="metric-foot"><span>{note}</span></div></div>;
-}
-function Form({ value }) {
-  return <div className="form-row">{value.split(" ").map((v, i) => <span key={i} className={`form-dot ${v === "G" ? "win" : v === "B" ? "draw" : "loss"}`}>{v}</span>)}</div>;
-}
-function MatchCard({ match, onAnalyze }) {
-  return <article className="match-card"><div className="match-head"><span className="league-tag">{match.league}</span><span className="match-time"><Clock3 size={13}/>{match.time}</span></div><div className="teams"><div className="team"><div className="team-crest">{match.home.slice(0,1)}</div><div><strong>{match.home}</strong><small>#{match.homeRank} · Ev sahibi</small></div></div><span className="vs">VS</span><div className="team away"><div className="team-crest away-crest">{match.away.slice(0,1)}</div><div><strong>{match.away}</strong><small>#{match.awayRank} · Deplasman</small></div></div></div><div className="form-line"><div><small>Son 5 maç · örnek</small><Form value={match.homeForm}/></div><div className="away-form"><small>Son 5 maç · örnek</small><Form value={match.awayForm}/></div></div><div className="match-bottom"><div><span className="pick-label">ANALİZ DURUMU</span><strong className="pick">Veri bağlantısı bekleniyor</strong></div><button className="analyze-btn" onClick={() => onAnalyze(match)}>Analizi aç <ChevronRight size={15}/></button></div></article>;
-}
-function PanelHeading({ eyebrow, title, icon: Icon }) {
-  return <div className="panel-heading"><div><span className="eyebrow">{eyebrow}</span><h3>{title}</h3></div>{Icon && <Icon size={20}/>}</div>;
-}
-function PhaseCard({ number, title, description, icon: Icon, onClick, tone }) {
-  return <button className="phase-card" onClick={onClick}><span className={`phase-icon ${tone}`}><Icon size={20}/></span><span className="phase-copy"><b>{number} · {title}</b><small>{description}</small></span><ChevronRight size={17}/></button>;
-}
-function EmptyFeed({ icon: Icon, title, description, tag }) {
-  return <div className="empty-feed"><div className="empty-feed-icon"><Icon size={26}/></div><h3>{title}</h3><p>{description}</p><span className="demo-pill">{tag}</span></div>;
-}
-function PageIntro({ eyebrow, title, accent, description }) {
-  return <div className="page-intro"><span className="eyebrow">{eyebrow}</span><h1>{title} <em>{accent}</em></h1><p>{description}</p></div>;
-}
+const phases = [
+  { n: "01", title: "Maç öncesi", desc: "Form, takım gücü, xG, kadro ve olasılık modellemesi.", icon: Target, id: "prematch", color: "mint" },
+  { n: "02", title: "Canlı analiz", desc: "Maç akışı, baskı, olaylar ve güncel olasılıklar.", icon: Radio, id: "live", color: "violet" },
+  { n: "03", title: "Maç sonrası", desc: "Tahmin doğrulama, hata analizi ve model öğrenimi.", icon: ClipboardCheck, id: "postmatch", color: "amber" }
+];
 
-export default function App() {
+function Badge({ children, tone = "neutral" }) { return <span className={`badge ${tone}`}>{children}</span>; }
+function PageTitle({ eyebrow, title, accent, desc, right }) {
+  return <div className="page-title"><div><div className="eyebrow">{eyebrow}</div><h1>{title} <em>{accent}</em></h1><p>{desc}</p></div>{right}</div>;
+}
+function Metric({ label, value, note, icon: Icon, tone = "mint" }) {
+  return <article className="metric"><div className="metric-head"><span>{label}</span><i className={tone}><Icon size={17}/></i></div><strong>{value}</strong><small>{note}</small></article>;
+}
+function Empty({ icon: Icon = Database, title, desc, label = "VERİ BAĞLANTISI BEKLENİYOR" }) {
+  return <div className="empty"><div className="empty-icon"><Icon size={25}/></div><h3>{title}</h3><p>{desc}</p><Badge tone="amber">{label}</Badge></div>;
+}
+function Section({ eyebrow, title, action }) {
+  return <div className="section-head"><div><span className="eyebrow">{eyebrow}</span><h2>{title}</h2></div>{action}</div>;
+}
+function App() {
   const [active, setActive] = useState("overview");
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(null);
-  const [mobileNav, setMobileNav] = useState(false);
-  const [homeTeam, setHomeTeam] = useState("");
-  const [awayTeam, setAwayTeam] = useState("");
-  const [league, setLeague] = useState("");
-  const [requestedMatch, setRequestedMatch] = useState(null);
-  const filtered = useMemo(() => demoMatches.filter(m => (m.home + " " + m.away + " " + m.league).toLowerCase().includes(query.toLowerCase())), [query]);
-  const pageTitle = navGroups.flatMap(g => g.items).find(n => n.id === active)?.label || "Genel Bakış";
-  const go = id => { setActive(id); setMobileNav(false); setRequestedMatch(null); };
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [home, setHome] = useState("");
+  const [away, setAway] = useState("");
+  const [competition, setCompetition] = useState("");
+  const [matchDate, setMatchDate] = useState("");
+  const [report, setReport] = useState(null);
+  const [analysisTab, setAnalysisTab] = useState("overview");
+  const [saved, setSaved] = useState(false);
 
-  return <div className="app-shell">
-    <aside className={`sidebar ${mobileNav ? "open" : ""}`}>
-      <div className="brand"><div className="brand-mark"><Activity size={22}/></div><div><b>SKOR<span>ZEKA</span></b><small>AKILLI MAÇ ANALİZİ</small></div><button className="mobile-close" onClick={() => setMobileNav(false)}><X/></button></div>
-      {navGroups.map(group => <div key={group.title}><div className="workspace-label">{group.title}</div><nav>{group.items.map(item => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => go(item.id)}><item.icon size={18}/><span>{item.label}</span>{item.id === "live" && <i className="nav-count">LIVE</i>}</button>)}</nav><div className="sidebar-divider"/></div>)}
-      <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={18}/></div><strong>Skorzeka nasıl çalışır?</strong><p>Üç aşamalı analiz sistemi ve veri kaynakları hakkında bilgi al.</p><button onClick={() => go("insights")}>Sistemi keşfet <ChevronRight size={13}/></button></div><div className="profile"><div className="avatar">SZ</div><div><strong>Skorzeka Kullanıcısı</strong><small>Proje ön izlemesi</small></div><ChevronDown size={16}/></div></div>
+  const current = nav.flatMap(g => g.items).find(x => x.id === active)?.label || "Genel Bakış";
+  const filteredNav = useMemo(() => nav, []);
+  const go = id => { setActive(id); setMobileOpen(false); setReport(null); };
+  const startAnalysis = e => {
+    e.preventDefault();
+    setReport({ home: home.trim(), away: away.trim(), competition: competition.trim(), date: matchDate });
+  };
+
+  return <div className="app">
+    <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
+      <div className="brand"><div className="brand-logo"><Activity size={22}/></div><div><b>SKOR<span>ZEKA</span></b><small>FOOTBALL INTELLIGENCE</small></div><button className="close-mobile" onClick={() => setMobileOpen(false)}><X size={19}/></button></div>
+      <div className="workspace"><span className="workspace-label">WORKSPACE</span><div className="workspace-select"><div className="workspace-avatar">S</div><span><b>Skorzeka Studio</b><small>Analiz çalışma alanı</small></span><ChevronDown size={15}/></div></div>
+      {filteredNav.map(group => <div className="nav-group" key={group.section}><span className="nav-label">{group.section}</span>{group.items.map(item => <button key={item.id} className={active === item.id ? "nav-link selected" : "nav-link"} onClick={() => go(item.id)}><item.icon size={17}/><span>{item.label}</span>{item.id === "live" && <i className="live-tag">LIVE</i>}</button>)}</div>)}
+      <div className="sidebar-bottom"><div className="sidebar-help"><div className="help-symbol"><CircleHelp size={17}/></div><b>Skorzeka nasıl çalışır?</b><p>Veri kaynakları, modeller ve analiz metodolojisini keşfet.</p><button onClick={() => go("insights")}>Sistemi keşfet <ArrowUpRight size={14}/></button></div><div className="profile-row"><div className="profile-avatar">SZ</div><span><b>Skorzeka Kullanıcısı</b><small>Proje ön izlemesi</small></span><Settings2 size={16}/></div></div>
     </aside>
-    {mobileNav && <div className="nav-scrim" onClick={() => setMobileNav(false)}/>}
-    <main className="main-area">
-      <header className="topbar"><div className="top-left"><button className="menu-btn" onClick={() => setMobileNav(true)}><Menu/></button><div className="breadcrumb">Skorzeka <ChevronRight size={14}/> <strong>{pageTitle}</strong></div></div><div className="top-actions"><div className="system-status"><i/> Geliştirme ön izlemesi</div><button className="icon-btn" aria-label="Bildirimler"><Bell size={18}/></button><div className="top-avatar">SZ</div></div></header>
-      <div className="page-content">
+    {mobileOpen && <button className="scrim" aria-label="Menüyü kapat" onClick={() => setMobileOpen(false)}/>}
+    <main className="main">
+      <header className="topbar"><div className="top-left"><button className="menu-toggle" onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="crumb"><span>Skorzeka</span><ChevronRight size={14}/><b>{current}</b></div></div><div className="top-right"><div className="connection"><i/> Sistem ön izlemesi</div><button className="top-icon" aria-label="Bildirimler"><Bell size={18}/><i/></button><div className="top-profile">SZ</div></div></header>
+      <div className="content">
         {active === "overview" && <>
-          <section className="welcome-row"><div><div className="date-label"><span className="live-dot"/> ÜÇ AŞAMALI FUTBOL ANALİZİ</div><h1>Maçın arkasındaki <span>veriyi keşfet.</span></h1><p>Maç öncesi, canlı maç ve maç sonrası değerlendirme tek platformda.</p></div><span className="demo-pill">GELİŞTİRME SÜRÜMÜ 0.2</span></section>
-          <section className="metrics-grid"><Metric label="Analiz aşaması" value="03" note="Öncesi · Canlı · Sonrası" icon={Activity}/><Metric label="Analiz kriteri" value="30+" note="Veri bağlantısıyla etkinleşecek" icon={Database} tone="purple"/><Metric label="Model sürümü" value="0.2" note="İlk arayüz altyapısı" icon={Gauge} tone="green"/><Metric label="Doğrulanmış tahmin" value="—" note="Test verisi henüz yok" icon={ShieldCheck} tone="orange"/></section>
-          <section className="section-heading"><div><div className="eyebrow">SKORZEKA ANALİZ AKIŞI</div><h2>Bir maçın üç aşaması</h2><p>Her aşama farklı verileri inceler ve ayrı rapor üretir.</p></div></section>
-          <section className="phase-grid">
-            <PhaseCard number="01" title="Maç öncesi" description="Form, xG, kadro, taktik, fikstür ve olasılık modeli." icon={Target} tone="teal" onClick={() => go("prematch")}/>
-            <PhaseCard number="02" title="Canlı maç" description="Dakika, skor, şutlar, baskı ve güncellenen olasılıklar." icon={Radio} tone="purple" onClick={() => go("live")}/>
-            <PhaseCard number="03" title="Maç sonrası" description="Tahmin-gerçekleşen karşılaştırması ve hata analizi." icon={ClipboardCheck} tone="gold" onClick={() => go("postmatch")}/>
-          </section>
-          <section className="section-heading"><div><div className="eyebrow">MAÇ LİSTESİ</div><h2>Örnek karşılaşmalar</h2><p>Takım arayüzünü test etmek için yerleştirilmiş örnek kayıtlar; canlı fikstür değildir.</p></div><button className="view-all" onClick={() => go("prematch")}>Maç analizi aç <ChevronRight size={15}/></button></section>
-          <section className="match-toolbar"><div className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Takım veya lig ara..."/></div><span className="demo-pill">ÖRNEK VERİ</span></section>
-          <section className="matches-grid">{filtered.map(match => <MatchCard key={match.id} match={match} onAnalyze={m => {setSelected(m);go("prematch");}}/>)}{filtered.length === 0 && <div className="empty-state">Aramana uygun maç bulunamadı.</div>}</section>
-          <section className="bottom-grid"><div className="panel"><PanelHeading eyebrow="ANALİZ MOTORU" title="Veriden rapora" icon={BrainCircuit}/><div className="engine-steps"><div><span>01</span><div><strong>Veri toplama</strong><small>Güvenilir kaynaklardan maç ve takım bilgileri</small></div></div><div><span>02</span><div><strong>Modelleme</strong><small>İstatistiksel yöntemler ve olasılık kalibrasyonu</small></div></div><div><span>03</span><div><strong>Geri besleme</strong><small>Sonuçlarla model başarısının ölçülmesi</small></div></div></div></div><div className="panel"><PanelHeading eyebrow="ŞEFFAFLIK" title="Gerçek veri, gerçek ölçüm" icon={ShieldCheck}/><p className="panel-description">Veri sağlayıcısı bağlanmadan örnek sayılar tahmin gibi gösterilmeyecek. Başarı oranları yalnızca test edilmiş maçlardan hesaplanacak.</p></div></section>
+          <div className="hero"><div><div className="hero-kicker"><span className="pulse"/> FUTBOL ANALİZ PLATFORMU <span className="hero-version">BETA / 0.3</span></div><h1>Oyunu oku.<br/><em>Veriyle fark yarat.</em></h1><p>Maçın her aşamasını tek merkezden incele. İstatistikleri olasılığa, sonuçları öğrenime dönüştür.</p><div className="hero-actions"><button className="btn-primary" onClick={() => go("prematch")}><ScanSearch size={16}/> Yeni maç analizi <ArrowUpRight size={15}/></button><button className="btn-secondary" onClick={() => go("insights")}>Analiz metodolojisi <ChevronRight size={15}/></button></div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orb-core"><Activity size={43}/></div><span className="orbit-node node-a"><Target size={16}/></span><span className="orbit-node node-b"><BarChart3 size={16}/></span><span className="orbit-node node-c"><Zap size={16}/></span><div className="art-caption"><span>ANALYTICS ENGINE</span><b>3-PHASE INTELLIGENCE</b></div></div></div>
+          <div className="metrics"><Metric label="Analiz aşaması" value="03" note="Öncesi · Canlı · Sonrası" icon={Activity}/><Metric label="Model yaklaşımı" value="01" note="İstatistiksel temel altyapı" icon={BrainCircuit} tone="violet"/><Metric label="Veri bağlantısı" value="—" note="Sağlayıcı entegrasyonu bekleniyor" icon={Database} tone="blue"/><Metric label="Doğrulanmış tahmin" value="—" note="Test edilmiş tahmin henüz yok" icon={ShieldCheck} tone="amber"/></div>
+          <Section eyebrow="ANALİZ AKIŞI" title="Bir maç. Üç farklı bakış." action={<button className="text-action" onClick={() => go("insights")}>Metodolojiyi incele <ArrowUpRight size={14}/></button>}/>
+          <div className="phase-grid">{phases.map(p => <button className="phase-card" key={p.id} onClick={() => go(p.id)}><div className={`phase-icon ${p.color}`}><p.icon size={20}/></div><div className="phase-copy"><span>{p.n} / ANALİZ MODÜLÜ</span><b>{p.title}</b><small>{p.desc}</small></div><ArrowUpRight size={16}/></button>)}</div>
+          <div className="dashboard-grid"><section className="surface"><Section eyebrow="MAÇ MERKEZİ" title="Karşılaşma ara" action={<button className="text-action" onClick={() => go("matches")}>Tüm maçlar <ChevronRight size={14}/></button>}/><div className="search-field"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Takım, lig veya karşılaşma ara..."/><kbd>⌕</kbd></div><Empty icon={CalendarDays} title="Fikstür verisi henüz bağlı değil" desc="Ligler, maç saatleri ve karşılaşma listesi güvenilir futbol veri kaynağı bağlandığında burada otomatik görüntülenecek." label="CANLI FİKSTÜR BEKLENİYOR"/></section><section className="surface methodology"><Section eyebrow="ANALİZ MOTORU" title="Veriden içgörüye"/><div className="method-list"><div><span>01</span><div><b>Veri toplama</b><small>Fikstür, takım, oyuncu ve maç olayları</small></div><Badge tone="neutral">Kaynak</Badge></div><div><span>02</span><div><b>Modelleme</b><small>Poisson, Dixon–Coles ve Elo</small></div><Badge tone="neutral">Motor</Badge></div><div><span>03</span><div><b>Doğrulama</b><small>Kalibrasyon ve kronolojik test</small></div><Badge tone="neutral">Kalite</Badge></div></div><div className="method-note"><ShieldCheck size={17}/><p>Veri kaynağı bağlanmadan tahmin veya başarı oranı üretilmez.</p></div></section></div>
         </>}
-        {active === "prematch" && <>
-          <PageIntro eyebrow="01 / MAÇ ÖNCESİ ANALİZ" title="Maçı başlamadan" accent="incele." description="Takım gücü, form, xG, kadro ve maç koşullarını bir araya getiren kapsamlı rapor."/>
-          <div className="panel form-panel"><PanelHeading eyebrow="YENİ ANALİZ" title="Karşılaşma bilgileri" icon={Target}/><form className="match-form" onSubmit={e => {e.preventDefault();setRequestedMatch({home:homeTeam,away:awayTeam,league});}}><label>Ev sahibi takım<input value={homeTeam} onChange={e => setHomeTeam(e.target.value)} placeholder="Örn. Galatasaray" required/></label><div className="versus">VS</div><label>Deplasman takımı<input value={awayTeam} onChange={e => setAwayTeam(e.target.value)} placeholder="Örn. Fenerbahçe" required/></label><label className="full-field">Lig / organizasyon<input value={league} onChange={e => setLeague(e.target.value)} placeholder="Örn. Trendyol Süper Lig"/></label><button className="primary-btn full-field" type="submit">Analiz taslağı oluştur <ChevronRight size={16}/></button></form>
-          {requestedMatch && <div className="requested-report"><b>{requestedMatch.home} – {requestedMatch.away}</b><span>{requestedMatch.league || "Lig belirtilmedi"}</span><p>Karşılaşma analizi hazırlandı. Gerçek form, xG, kadro ve olasılık raporunu üretmek için maç veri sağlayıcısı ve analiz motoru bağlantısı gerekiyor. Bu sürümde tahmin veya olasılık uydurulmaz.</p></div>}</div>
-          <div className="section-heading"><div><div className="eyebrow">İNCELEME BAŞLIKLARI</div><h2>Maç öncesi kontrol listesi</h2></div></div>
-          <div className="analysis-grid">
-            <article className="panel mini-panel"><span className="mini-icon"><TrendingUp/></span><h3>Form ve güç</h3><p>Son 5/10/15 maç, rakip seviyesi, Elo puanı ve iç saha-deplasman ayrımı.</p></article>
-            <article className="panel mini-panel"><span className="mini-icon"><Goal/></span><h3>Gol ve xG</h3><p>xG, xGA, şut kalitesi, gol beklentisi ve Poisson skor dağılımı.</p></article>
-            <article className="panel mini-panel"><span className="mini-icon"><Users/></span><h3>Kadro ve taktik</h3><p>Sakatlık, ceza, muhtemel 11, diziliş, oyuncu eşleşmeleri ve yorgunluk.</p></article>
-            <article className="panel mini-panel"><span className="mini-icon"><CloudSun/></span><h3>Maç koşulları</h3><p>Dinlenme süresi, seyahat, hava, saha ve fikstür yoğunluğu.</p></article>
-            <article className="panel mini-panel"><span className="mini-icon"><BarChart3/></span><h3>Olasılık pazarı</h3><p>1X2, çifte şans, gol aralıkları, KG, ilk yarı ve takım golü.</p></article>
-            <article className="panel mini-panel"><span className="mini-icon"><ShieldCheck/></span><h3>Risk ve güven</h3><p>Eksik veri, model belirsizliği, ters eşleşme ve sürpriz riski.</p></article>
-          </div>
-        </>}
-        {active === "live" && <>
-          <PageIntro eyebrow="02 / CANLI MAÇ ANALİZİ" title="Maçın nabzını" accent="anlık izle." description="Canlı skor ve olay akışına göre maç senaryosunu, istatistikleri ve olasılıkları güncelle."/>
-          <EmptyFeed icon={Radio} title="Canlı maç veri bağlantısı bekleniyor" description="Gerçek zamanlı skor, dakika, şut, isabetli şut, tehlikeli atak, korner, kart, oyuncu değişikliği ve topa sahip olma verileri API bağlantısı tamamlandığında gösterilecek." tag="CANLI VERİ HENÜZ BAĞLI DEĞİL"/>
-          <div className="analysis-grid"><article className="panel mini-panel"><span className="mini-icon live-text"><Timer/></span><h3>Maç olayları</h3><p>Gol, VAR, kart, sakatlık, değişiklik ve devre bilgileri zaman çizelgesinde.</p></article><article className="panel mini-panel"><span className="mini-icon"><Activity/></span><h3>Canlı performans</h3><p>Şut, xG akışı, ceza sahası aksiyonları, baskı ve atak yoğunluğu.</p></article><article className="panel mini-panel"><span className="mini-icon"><RefreshCw/></span><h3>Dinamik tahmin</h3><p>Skor ve maç durumuna göre 1X2 ve gol olasılıklarını yeniden hesaplama.</p></article></div>
-          <div className="notice-panel"><b>Önemli teknik kural:</b> Canlı tahmin yalnızca olayın gerçekleştiği ana kadar mevcut olan verileri kullanacak. Maç sonu bilgisi canlı tahmine karışmayacak.</div>
-        </>}
-        {active === "postmatch" && <>
-          <PageIntro eyebrow="03 / MAÇ SONRASI ANALİZ" title="Her maçtan" accent="öğren." description="Tahminleri gerçek sonuçlarla karşılaştır, model hatalarını bul ve performansı ölç."/>
-          <EmptyFeed icon={ClipboardCheck} title="Henüz maç sonrası rapor yok" description="Maç öncesi tahminler ve maç sonuçları veritabanına kaydedilmeye başladığında her karşılaşma için otomatik değerlendirme üretilecek." tag="SONUÇ KAYDI BEKLENİYOR"/>
-          <div className="analysis-grid"><article className="panel mini-panel"><span className="mini-icon"><Target/></span><h3>Tahmin karşılaştırma</h3><p>1X2, gol çizgisi, KG, ilk yarı ve skor tahminlerinin gerçekleşenlerle kıyası.</p></article><article className="panel mini-panel"><span className="mini-icon"><BarChart3/></span><h3>Hata analizi</h3><p>Hataları lig, takım, maç koşulu, model ve olasılık aralığına göre ayırma.</p></article><article className="panel mini-panel"><span className="mini-icon"><BrainCircuit/></span><h3>Model iyileştirme</h3><p>Brier skoru, Log Loss, kalibrasyon ve kronolojik testlerle güncelleme.</p></article></div>
-        </>}
-        {active === "accuracy" && <>
-          <PageIntro eyebrow="MODEL PERFORMANSI" title="Başarıyı" accent="ölç." description="Model performansını geçmişte görülmemiş test maçlarında takip et; başarıyı şeffaf göster."/>
-          <div className="metrics-grid"><Metric label="1X2 doğruluğu" value="—" note="Yeterli test verisi yok" icon={Target}/><Metric label="Gol tahmini hatası" value="—" note="MAE ile ölçülecek" icon={Goal} tone="purple"/><Metric label="Brier skoru" value="—" note="Düşük değer daha iyi" icon={Gauge} tone="green"/><Metric label="Test edilen maç" value="0" note="Henüz kayıt yok" icon={Database} tone="orange"/></div>
-          <div className="notice-panel"><b>Model değerlendirme ilkesi:</b> Eğitim ve test verileri zaman sırasına göre ayrılacak. Geleceğe ait bilgi geçmiş tahminlerde kullanılmayacak. Tek bir yüksek başarı yüzdesi yerine örneklem sayısı ve hata ölçüleri de gösterilecek.</div>
-        </>}
-        {active === "insights" && <>
-          <PageIntro eyebrow="İSTATİSTİK MERKEZİ" title="Veriyi" accent="anlamlandır." description="Skorzeka'nın analiz edeceği veri katmanları ve model bileşenleri."/>
-          <div className="analysis-grid"><article className="panel mini-panel"><span className="mini-icon"><Database/></span><h3>Veri kaynakları</h3><p>Fikstür, sonuç, takım, oyuncu, sakatlık, canlı olay ve hava durumu sağlayıcıları.</p></article><article className="panel mini-panel"><span className="mini-icon"><Goal/></span><h3>Gol modelleri</h3><p>Poisson, düşük skor düzeltmesi için Dixon-Coles ve takım gücü için Elo.</p></article><article className="panel mini-panel"><span className="mini-icon"><BarChart3/></span><h3>Makine öğrenmesi</h3><p>Yeterli tarihsel veri oluştuğunda Gradient Boosting ve benzeri modeller.</p></article></div>
-          <div className="notice-panel"><b>Veri sağlayıcı seçimi:</b> API-Football, Sportmonks ve football-data.org gibi seçenekler kapsam, maliyet, kullanım koşulu ve canlı veri gecikmesine göre karşılaştırılacak. Anahtarlar uygulama koduna yazılmayacak; sunucu tarafında güvenli tutulacak.</div>
-        </>}
-        {active === "saved" && <>
-          <PageIntro eyebrow="TAKİP LİSTEM" title="Takip ettiğin" accent="karşılaşmalar." description="Favori takımlar ve takip edilen maçlar veritabanı bağlantısından sonra burada listelenecek."/>
-          <EmptyFeed icon={HeartPulse} title="Takip listesi henüz boş" description="Takım ve maçları kaydetme özelliği Supabase kullanıcı/veri altyapısı kurulduğunda etkinleştirilecek." tag="VERİTABANI BEKLENİYOR"/>
-        </>}
-        <footer><span>© 2026 Skorzeka</span><span>İstatistik odaklı futbol analiz platformu</span><span className="demo-notice">ÖN İZLEME · GERÇEK VERİ DEĞİL</span></footer>
+        {active === "matches" && <><PageTitle eyebrow="MATCH CENTER / 01" title="Maç" accent="merkezi." desc="Fikstürleri keşfet, karşılaşmaları filtrele ve analiz için seç." right={<Badge tone="amber">FİKSTÜR API BEKLENİYOR</Badge>}/><div className="surface"><div className="match-filters"><div className="search-field"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Takım veya lig ara..."/></div><button className="btn-secondary"><Filter size={15}/> Filtreler</button><button className="btn-secondary"><CalendarDays size={15}/> Tarih seç</button></div><Empty icon={CalendarDays} title="Henüz karşılaşma verisi alınmıyor" desc="Maç merkezi; ülke, lig, tarih ve takım filtreleriyle gerçek fikstürü listeleyecek. Bir maçı seçtiğinde aynı maçın detaylı analizine geçebileceksin."/></div></>}
+        {active === "prematch" && <><PageTitle eyebrow="PRE-MATCH INTELLIGENCE / 02" title="Maç öncesi" accent="analiz." desc="Karşılaşmayı tanımla. Skorzeka; takım gücünü, gol beklentisini, kadroyu ve maç koşullarını tek raporda birleştirecek."/><div className="analysis-layout"><section className="surface form-surface"><div className="surface-heading"><div><span className="eyebrow">YENİ ANALİZ OLUŞTUR</span><h2>Karşılaşma bilgileri</h2><p>Analiz için maçın temel bilgilerini gir.</p></div><div className="heading-icon"><Target size={20}/></div></div><form onSubmit={startAnalysis} className="match-form"><label>EV SAHİBİ<input value={home} onChange={e => setHome(e.target.value)} placeholder="Örn. Galatasaray" required/></label><div className="versus">VS</div><label>DEPLASMAN<input value={away} onChange={e => setAway(e.target.value)} placeholder="Örn. Fenerbahçe" required/></label><label>LİG / ORGANİZASYON<input value={competition} onChange={e => setCompetition(e.target.value)} placeholder="Örn. Trendyol Süper Lig"/></label><label>MAÇ TARİHİ<input type="date" value={matchDate} onChange={e => setMatchDate(e.target.value)}/></label><button className="btn-primary submit-analysis" type="submit"><Sparkles size={16}/> Analiz raporu oluştur <ArrowUpRight size={15}/></button></form>{report && <div className="report-state"><div className="report-state-head"><CircleCheck size={19}/><b>Analiz talebi oluşturuldu</b></div><h3>{report.home} <span>–</span> {report.away}</h3><small>{report.competition || "Lig belirtilmedi"} {report.date ? "· " + report.date : ""}</small><p>Bu karşılaşma için analiz taslağı hazır. Gerçek takım istatistikleri, sakatlıklar, xG ve olasılıkları hesaplamak için maç veri sağlayıcısı henüz bağlanmadı. Bu nedenle sahte tahmin gösterilmiyor.</p><Badge tone="amber">GERÇEK VERİ BEKLENİYOR</Badge></div>}</section><aside className="surface checklist"><span className="eyebrow">RAPOR KAPSAMI</span><h2>Analiz katmanları</h2>{[{i:TrendingUp,t:"Takım gücü",d:"Form, Elo ve saha avantajı"},{i:Goal,t:"Gol profili",d:"xG, xGA ve gol dağılımı"},{i:Users,t:"Kadro & taktik",d:"Eksikler, diziliş ve eşleşmeler"},{i:CloudSun,t:"Maç koşulları",d:"Dinlenme, hava ve seyahat"},{i:BarChart3,t:"Olasılık modelleri",d:"1X2, gol, KG ve skor"},{i:ShieldCheck,t:"Risk analizi",d:"Veri kalitesi ve belirsizlik"}].map((x,i)=><div className="check-row" key={i}><span><x.i size={16}/></span><div><b>{x.t}</b><small>{x.d}</small></div><ChevronRight size={15}/></div>)}</aside></div><Section eyebrow="MODEL MİMARİSİ" title="Tek tahmin değil, birden fazla model"/><div className="model-grid"><div className="model-card"><b>Poisson</b><small>Gol sayısı ve skor olasılıkları</small></div><div className="model-card"><b>Dixon–Coles</b><small>Düşük skorlu maç düzeltmesi</small></div><div className="model-card"><b>Elo Rating</b><small>Rakip gücüne göre takım seviyesi</small></div><div className="model-card"><b>Ensemble ML</b><small>Yeterli veri oluştuğunda model birleşimi</small></div></div></>}
+        {active === "live" && <><PageTitle eyebrow="LIVE INTELLIGENCE / 03" title="Canlı maç" accent="takibi." desc="Maçın akışını olay bazında izle; skor, tempo ve saha içi verilerle olasılıkları güncelle." right={<Badge tone="red"><span className="live-dot"/> CANLI AKIŞ BAĞLI DEĞİL</Badge>}/><Empty icon={Radio} title="Canlı veri akışı bekleniyor" desc="Skor, dakika, şutlar, isabetli şutlar, xG, tehlikeli ataklar, korner, kart ve oyuncu değişiklikleri canlı API bağlantısından alınacak."/><div className="feature-grid"><div className="feature"><Timer/><b>Olay zaman çizelgesi</b><small>Gol, VAR, kart, değişiklik ve devre bilgisi</small></div><div className="feature"><Activity/><b>Canlı performans</b><small>Şut, xG akışı, baskı ve atak yoğunluğu</small></div><div className="feature"><RefreshCw/><b>Dinamik olasılık</b><small>Maç durumuna göre yeniden hesaplama</small></div></div><div className="notice"><AlertTriangle size={17}/><p>Canlı model yalnızca o ana kadar bilinen verileri kullanacak. Maç bittikten sonra oluşan veriler geçmiş canlı tahminlere sızdırılmayacak.</p></div></>}
+        {active === "postmatch" && <><PageTitle eyebrow="POST-MATCH REVIEW / 04" title="Maç sonrası" accent="değerlendirme." desc="Önceden kaydedilmiş tahminleri gerçek sonuçlarla karşılaştır ve modelin nerede hata yaptığını bul."/><Empty icon={ClipboardCheck} title="Henüz doğrulanacak maç yok" desc="Maç öncesi tahminler ve resmi maç sonuçları kaydedilmeye başladığında otomatik rapor, model hataları ve öğrenim notları burada listelenecek."/><div className="feature-grid"><div className="feature"><Target/><b>Tahmin karşılaştırma</b><small>1X2, gol çizgisi, KG ve skor</small></div><div className="feature"><BarChart3/><b>Hata analizi</b><small>Lig, model ve olasılık aralığına göre</small></div><div className="feature"><BrainCircuit/><b>Model iyileştirme</b><small>Kalibrasyon ve zaman bazlı testler</small></div></div></>}
+        {active === "accuracy" && <><PageTitle eyebrow="MODEL GOVERNANCE / 05" title="Model" accent="performansı." desc="Tahmin kalitesini yalnızca doğrulukla değil, olasılık kalibrasyonu ve test örneklemiyle ölç."/><div className="metrics"><Metric label="1X2 doğruluğu" value="—" note="Test örneklemi oluşmadı" icon={Target}/><Metric label="Brier skoru" value="—" note="Düşük değer daha iyi" icon={Gauge} tone="violet"/><Metric label="Log Loss" value="—" note="Düşük değer daha iyi" icon={BarChart3} tone="blue"/><Metric label="Test maçı" value="0" note="Kronolojik test bekleniyor" icon={Database} tone="amber"/></div><div className="surface"><Section eyebrow="MODEL KALİTE KONTROLÜ" title="Güvenilir değerlendirme ilkeleri"/><div className="principles"><p><CircleCheck/> Eğitim ve test verileri zamana göre ayrılır.</p><p><CircleCheck/> Tahmin anından sonra oluşan bilgi kullanılmaz.</p><p><CircleCheck/> Örneklem sayısı ve güven aralığı gösterilir.</p><p><CircleCheck/> Olasılık kalibrasyonu düzenli kontrol edilir.</p></div></div></>}
+        {active === "insights" && <><PageTitle eyebrow="DATA & MODEL LAB / 06" title="Veri" accent="laboratuvarı." desc="Kaynakların kalitesini, model metodolojisini ve veri güvenliğini tek merkezden yönet."/><div className="tabs">{["overview","sources","models","quality"].map((t,i)=><button className={analysisTab===t?"active":""} onClick={()=>setAnalysisTab(t)} key={t}>{["Genel bakış","Veri kaynakları","Modeller","Veri kalitesi"][i]}</button>)}</div>{analysisTab==="overview" && <div className="feature-grid"><div className="feature"><Database/><b>Veri katmanı</b><small>Fikstür, sonuç, takım, oyuncu ve maç olayları</small></div><div className="feature"><BrainCircuit/><b>Model katmanı</b><small>Poisson, Dixon–Coles, Elo ve ML</small></div><div className="feature"><ShieldCheck/><b>Güven katmanı</b><small>Kalibrasyon, test ve veri doğrulama</small></div></div>}{analysisTab==="sources" && <div className="surface"><h2>Veri sağlayıcı değerlendirmesi</h2><p className="muted">API-Football, Sportmonks ve football-data.org; lig kapsamı, geçmiş veri derinliği, canlı güncelleme, xG erişimi, fiyat ve lisans koşullarına göre karşılaştırılacak. Henüz sağlayıcı seçilmedi.</p><Badge tone="amber">ENTEGRASYON ÖNCESİ</Badge></div>}{analysisTab==="models" && <div className="model-grid"><div className="model-card"><b>Poisson / Dixon–Coles</b><small>Gol olasılık matrisi ve skor dağılımı</small></div><div className="model-card"><b>Elo</b><small>Rakip ve saha avantajı ile güç puanı</small></div><div className="model-card"><b>Gradient Boosting</b><small>Yeterli tarihsel veri sonrası ML</small></div><div className="model-card"><b>Calibration</b><small>Olasılıkların gerçek frekansla uyumu</small></div></div>}{analysisTab==="quality" && <div className="surface"><h2>Veri kalite kuralları</h2><div className="principles"><p><CircleCheck/> Kaynağı ve güncelleme zamanı kaydedilir.</p><p><CircleCheck/> Eksik alanlar tahmine dahil edilmez.</p><p><CircleCheck/> Çelişkili veriler işaretlenir.</p><p><CircleCheck/> API anahtarları tarayıcıda tutulmaz.</p></div></div>}</>}
+        {active === "saved" && <><PageTitle eyebrow="PERSONAL WATCHLIST / 07" title="Takip" accent="listem." desc="Favori takımlarını ve takip ettiğin maçları tek yerde topla."/><Empty icon={HeartPulse} title="Takip listen hazır olduğunda burada" desc="Takım ve maç kaydetme özelliği kullanıcı hesabı ve Supabase veritabanı bağlandığında etkinleşecek."/></>}
+        <footer><span>© 2026 SKORZEKA</span><span>Football intelligence · Built for better decisions</span><span className="footer-status"><i/> DATA TRANSPARENCY FIRST</span></footer>
       </div>
     </main>
-    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><section className="analysis-modal" onClick={e => e.stopPropagation()}><button className="close-btn" onClick={() => setSelected(null)}><X size={18}/></button><span className="eyebrow">MAÇ ÖN ANALİZİ</span><h2>{selected.home} <span>–</span> {selected.away}</h2><div className="insight-box"><Sparkles size={17}/><div><strong>Analiz başlığı açıldı</strong><p>Bu maçın gerçek form, xG, kadro ve olasılık verileri henüz bağlı değil. Veri sağlayıcısı bağlandığında ayrıntılı rapor üretilecek.</p></div></div><p className="disclaimer">Kartta görünen takım formu ve sıralama bilgileri örnek arayüz verisidir; gerçek maç verisi değildir.</p></section></div>}
-    </div>;
+  </div>;
 }
+export default App;
