@@ -127,6 +127,21 @@ function AdminDashboard({ data, loading, error, onRefresh }) {
         <Metric label="Aktif hesap" value={formatAdminNumber(data?.users_active)} note="Kullanıma açık üyelikler" icon={UserCheck}/>
         <Metric label="Askıya alınmış" value={formatAdminNumber(data?.users_suspended)} note="Erişimi kısıtlanan hesaplar" icon={ShieldCheck} tone="amber"/>
       </div>
+      <div className="admin-data-heading"><span className="eyebrow">VERİ SAĞLIĞI / MATCH INTELLIGENCE</span><h2>Maç verisi ve kaynak kapsamı</h2></div>
+      <div className="admin-metrics admin-data-metrics">
+        <Metric label="Tamamlanan maç" value={formatAdminNumber(data?.matches_finished)} note={formatAdminNumber(data?.matches_total) + " toplam maç kaydı"} icon={Goal} tone="mint"/>
+        <Metric label="Tarihsel arşiv" value={formatAdminNumber(data?.historical_matches_total)} note="OpenFootball CC0 geçmiş sonuçları" icon={Database} tone="violet"/>
+        <Metric label="İstatistikli maç" value={formatAdminNumber(data?.matches_with_statistics)} note={formatAdminNumber(data?.match_statistics_rows) + " takım istatistik kaydı"} icon={BarChart3} tone="blue"/>
+        <Metric label="Gol olayı" value={formatAdminNumber(data?.match_events_total)} note="Kaynağı bulunan gol dakikaları" icon={Activity} tone="amber"/>
+        <Metric label="Oyuncu durumu" value={formatAdminNumber(data?.player_availability_total)} note={formatAdminNumber(data?.players_injured) + " sakat · " + formatAdminNumber(data?.players_doubtful) + " şüpheli · " + formatAdminNumber(data?.players_suspended) + " cezalı"} icon={HeartPulse} tone="violet"/>
+        <Metric label="Gelecek fikstür" value={formatAdminNumber(data?.matches_upcoming)} note="Başlama zamanı henüz gelmemiş" icon={CalendarDays} tone="blue"/>
+      </div>
+      <div className="admin-data-sync">
+        <Database size={16}/>
+        <span>Son veri senkronizasyonu: <b>{data?.last_sync?.source || "—"}</b></span>
+        <Badge tone={data?.last_sync?.status === "success" ? "neutral" : "amber"}>{data?.last_sync?.status || "BİLİNMİYOR"}</Badge>
+        <small>{data?.last_sync?.finished_at ? new Date(data.last_sync.finished_at).toLocaleString("tr-TR") : "—"}</small>
+      </div>
       <div className="admin-chart-grid">
         <MiniBars title="Günlük yeni kayıt" items={data?.daily_signups || []}/>
         <MiniBars title="Günlük uygulama yüklemesi" items={data?.daily_installs || []}/>
