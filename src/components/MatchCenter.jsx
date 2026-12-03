@@ -195,7 +195,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
             <small>Kaynak: {sourceTR(match.source)}</small>
             <div className="mc-match-actions">
               <button className={"mc-fav " + (favoriteIds.has(match.id) ? "active" : "")} onClick={() => toggleFavorite(match.id)}><Heart size={13} fill={favoriteIds.has(match.id) ? "currentColor" : "none"}/>{favoriteIds.has(match.id) ? "Takipte" : "Takip et"}</button>
-              <button className="mc-analyze" onClick={() => analyze(match)} disabled={busy || match.status === "finished"}>
+              <button className="mc-analyze" onClick={() => analyze(match)} disabled={busy || match.status !== "scheduled" || new Date(match.kickoff_at).getTime() <= Date.now()}>
               {busy ? "Hesaplanıyor..." : <><Target size={14}/> Analiz et</>}
               </button>
             </div>
