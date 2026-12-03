@@ -127,9 +127,9 @@ Deno.serve(async(req:Request)=>{
         const totalScore=addScore(null,[p.over,p.under],actualTotal);
         const actualBtts=m.home_score>0&&m.away_score>0?0:1;
         const bttsScore=addScore(null,[p.btts,p.noBtts],actualBtts);
-        market.oneXTwo.push({...one,probability:[p.home,p.draw,p.away][actual1],predicted:[p.home,p.draw,p.away].indexOf(Math.max(p.home,p.draw,p.away)),actual:actual1});
-        market.total.push({...totalScore,probability:[p.over,p.under][actualTotal],predicted:p.over>=p.under?0:1,actual:actualTotal});
-        market.btts.push({...bttsScore,probability:[p.btts,p.noBtts][actualBtts],predicted:p.btts>=p.noBtts?0:1,actual:actualBtts});
+        market.oneXTwo.push({...one,reliability:[{p:p.home,y:actual1===0?1:0},{p:p.draw,y:actual1===1?1:0},{p:p.away,y:actual1===2?1:0}]});
+        market.total.push({...totalScore,reliability:[{p:p.over,y:actualTotal===0?1:0}]});
+        market.btts.push({...bttsScore,reliability:[{p:p.btts,y:actualBtts===0?1:0}]});
         tested++;
       }else skipped++;
     }
@@ -144,7 +144,7 @@ Deno.serve(async(req:Request)=>{
     samples:rows.length,accuracy:Number((rows.filter(r=>r.correct).length/rows.length*100).toFixed(1)),
     brier:Number((avg(rows.map(r=>r.brier))).toFixed(4)),
     log_loss:Number((avg(rows.map(r=>r.logLoss))).toFixed(4)),
-    reliability:binReliability(rows.map(r=>({p:r.probability,y:1})))
+    reliability:binReliability(rows.flatMap(r=>r.reliability||[]))
   }:null;
   return json({
     model:"Skorzeka Poisson-DixonColes-Elo chronological backtest",
