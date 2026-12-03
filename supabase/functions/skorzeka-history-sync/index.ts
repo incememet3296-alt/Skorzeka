@@ -40,6 +40,7 @@ Deno.serve(async(req:Request)=>{
  const {data:existingTeams,error:teamsError}=await db.from("teams").select("id,name");
  if(teamsError)return json({error:"Takımlar alınamadı: "+teamsError.message},500);
  const teamIdByKey=new Map<string,string>();
+ for(const t of existingTeams||[]){const key=teamKey(t.name);if(key&&norm(t.name)===key&&!teamIdByKey.has(key))teamIdByKey.set(key,t.id);}
  for(const t of existingTeams||[]){const key=teamKey(t.name);if(key&&!teamIdByKey.has(key))teamIdByKey.set(key,t.id);}
  const teamRows=new Map<string,any>(),pending:any[]=[],diagnostics:any[]=[],errors:string[]=[];
  for(const source of sources){
