@@ -1,0 +1,7 @@
+project_id = "xhjilyjruwpdiwchpvob"
+
+[functions.skorzeka-sync]
+verify_jwt = false
+
+[functions.skorzeka-analyze]
+verify_jwt = false
