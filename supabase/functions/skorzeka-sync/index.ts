@@ -7,7 +7,27 @@ const cors = {
   "Content-Type": "application/json"
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
-const norm = (s: string) => (s || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (s: string) => (s || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const teamAliases: Record<string,string> = {
+  "man city":"manchester city","man utd":"manchester united","manchester utd":"manchester united",
+  "newcastle united":"newcastle","tottenham hotspur":"tottenham","spurs":"tottenham",
+  "wolves":"wolverhampton wanderers","west ham":"west ham united",
+  "atl madrid":"atletico madrid","atl madrid":"atletico madrid","betis":"real betis",
+  "dortmund":"borussia dortmund","hoffenheim":"tsg hoffenheim","inter":"inter milan",
+  "napoli":"napoli","psg":"paris saint germain","ath bilbao":"athletic club",
+  "brighton":"brighton hove albion","bournemouth":"bournemouth",
+  "bayer 04 leverkusen":"bayer leverkusen","bayern munchen":"bayern munich",
+  "fc bayern munchen":"bayern munich","fc porto":"porto","fc barcelona":"barcelona",
+  "villarreal cf":"villarreal","bologna fc 1909":"bologna",
+  "olympique lyonnais":"lyon","olympique de marseille":"marseille",
+  "as monaco":"monaco","stade rennais":"rennes","losc lille":"lille",
+  "rc lens":"lens","sc freiburg":"freiburg","vfb stuttgart":"stuttgart",
+  "hamburger sv":"hamburg"
+};
+const teamKey = (name: string) => {
+  const base = norm(name).replace(/\\b(fc|cf|afc|cfc|sc|ac|as|ss|ssc|calcio|club|de|del|the|futbol|football)\\b/g, " ").replace(/\\s+/g, " ").trim();
+  return teamAliases[base] || base;
+};
 const openFootLeague: Record<string,string> = {
   comp_super_lig_tr: "Süper Lig",
   comp_bundesliga_de: "Bundesliga",
@@ -122,18 +142,25 @@ Deno.serve(async (req: Request) => {
     const { data: existingTeams, error: existingTeamsError } = await db.from("teams").select("id,name,country");
     if (existingTeamsError) throw new Error("Mevcut takımlar alınamadı: " + existingTeamsError.message);
     const teamIdByName = new Map<string, string>();
+    const teamIdByKey = new Map<string, string>();
     const teamNameById = new Map<string, string>();
     for (const team of existingTeams || []) {
       teamIdByName.set(norm(team.name), team.id);
       teamNameById.set(team.id, team.name);
+      const key = teamKey(team.name);
+      if (key && norm(team.name) === key && !teamIdByKey.has(key)) teamIdByKey.set(key, team.id);
+    }
+    for (const team of existingTeams || []) {
+      const key = teamKey(team.name);
+      if (key && !teamIdByKey.has(key)) teamIdByKey.set(key, team.id);
     }
 
     function addFixture(item: any, provider: string, leagueName: string, country: string, home: any, away: any, kickoff: string, status: string, hs: number | null, as: number | null, externalId: string, leagueId: string | null) {
       if (!home?.name || !away?.name || !kickoff || !externalId) return;
       const homeExt = provider + ":team:" + String(home.id || norm(home.name));
       const awayExt = provider + ":team:" + String(away.id || norm(away.name));
-      const homeCanonicalId = teamIdByName.get(norm(home.name)) || null;
-      const awayCanonicalId = teamIdByName.get(norm(away.name)) || null;
+      const homeCanonicalId = teamIdByKey.get(teamKey(home.name)) || teamIdByName.get(norm(home.name)) || null;
+      const awayCanonicalId = teamIdByKey.get(teamKey(away.name)) || teamIdByName.get(norm(away.name)) || null;
       if (!homeCanonicalId && !teamRows.has(homeExt)) teamRows.set(homeExt, { external_id: homeExt, name: home.name, country: home.country || country || null, logo_url: home.logo || null });
       if (!awayCanonicalId && !teamRows.has(awayExt)) teamRows.set(awayExt, { external_id: awayExt, name: away.name, country: away.country || country || null, logo_url: away.logo || null });
       pendingMatches.push({
@@ -279,8 +306,8 @@ Deno.serve(async (req: Request) => {
         const homeName = norm(row.home), awayName = norm(row.away);
         const homeExternal = "openmatchday:team:" + homeName;
         const awayExternal = "openmatchday:team:" + awayName;
-        const homeId = teamIdByName.get(homeName) || null;
-        const awayId = teamIdByName.get(awayName) || null;
+        const homeId = teamIdByKey.get(teamKey(row.home)) || teamIdByName.get(homeName) || null;
+        const awayId = teamIdByKey.get(teamKey(row.away)) || teamIdByName.get(awayName) || null;
         if (!homeId && !teamRows.has(homeExternal)) teamRows.set(homeExternal, { external_id: homeExternal, name: row.home, country: leagueSource.country, logo_url: null });
         if (!awayId && !teamRows.has(awayExternal)) teamRows.set(awayExternal, { external_id: awayExternal, name: row.away, country: leagueSource.country, logo_url: null });
         const kickoff = new Date(row.date + "T" + row.time + ":00+00:00");
@@ -312,7 +339,7 @@ Deno.serve(async (req: Request) => {
     }
     for (const team of teams) {
       const id = teamIdByExternal.get(team.external_id);
-      if (id) { teamNameById.set(id, team.name); teamIdByName.set(norm(team.name), id); }
+      if (id) { teamNameById.set(id, team.name); teamIdByName.set(norm(team.name), id); const key = teamKey(team.name); if (key && !teamIdByKey.has(key)) teamIdByKey.set(key, id); }
     }
     // Date-window responses can overlap when an upstream provider normalizes
     // boundaries. Keep one canonical row per provider match ID before upsert.
@@ -487,7 +514,7 @@ Deno.serve(async (req: Request) => {
         const availabilityRows = (fpl.elements || []).map((player: any) => {
           const fplTeamName = String(fplTeams.get(player.team) || "");
           const lookupName = teamAliases[norm(fplTeamName)] || fplTeamName;
-          const teamId = teamIdByName.get(norm(lookupName)) || null;
+          const teamId = teamIdByKey.get(teamKey(lookupName)) || teamIdByName.get(norm(lookupName)) || null;
           const status = statusMap[String(player.status || "").toLowerCase()];
           if (!player.id || !player.web_name || !status) return null;
           const newsAdded = player.news_added ? new Date(player.news_added) : null;
