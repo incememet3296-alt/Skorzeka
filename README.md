@@ -1,50 +1,60 @@
 # Skorzeka
 
-Skorzeka, futbol karşılaşmalarını üç aşamada incelemek için geliştirilen mobil uyumlu bir analiz platformudur.
+Skorzeka, futbol karşılaşmalarını maç öncesi, canlı ve maç sonrası aşamalarda analiz etmek üzere tasarlanan mobil uyumlu futbol analiz platformudur.
 
-## Üç analiz aşaması
+## Ürün mimarisi
 
-1. **Maç öncesi:** Takım formu, iç saha/deplasman performansı, xG/xGA, kadro haberleri, taktik eşleşmeler, dinlenme süresi, hava koşulları ve istatistiksel olasılık modelleri.
-2. **Canlı maç:** Skor ve dakika akışı, şutlar, tehlikeli ataklar, kartlar, kornerler, oyuncu değişiklikleri ve maç durumuna göre güncellenen olasılıklar.
-3. **Maç sonrası:** Önceden kaydedilmiş tahminlerle gerçek sonuçların karşılaştırılması, hata analizi, Brier skoru, Log Loss ve model kalibrasyonu.
+- **Maç Merkezi:** Lig, tarih ve takım bazında fikstür keşfi.
+- **Maç Öncesi Analiz:** Form, iç saha/deplasman, rakip gücü, xG/xGA, kadro, taktik, dinlenme, seyahat ve hava koşulları.
+- **Canlı Takip:** Skor, dakika, olay akışı, şut, xG, baskı, korner, kart ve dinamik olasılıklar.
+- **Maç Sonrası:** Tahmin-gerçekleşen karşılaştırması, hata analizi ve model değerlendirmesi.
+- **Model Performansı:** Brier Score, Log Loss, MAE, kalibrasyon ve kronolojik testler.
+- **Veri Laboratuvarı:** Sağlayıcı, veri kalitesi ve model metodolojisi.
+
+## Analiz motoru hedefi
+
+1. Takım güç puanlaması için Elo.
+2. Gol dağılımı için Poisson.
+3. Düşük skorlu karşılaşma düzeltmesi için Dixon-Coles.
+4. Yeterli tarihsel veri ve zaman bazlı doğrulama sonrasında Gradient Boosting gibi makine öğrenmesi yöntemleri.
+5. Olasılık kalibrasyonu ve maç bazlı tahmin arşivi.
+
+Korner ve kart gibi pazarlar, ilgili olay verileri ve ayrı modeller olmadan tahmin edilmeyecektir.
+
+## Veri ve güven ilkeleri
+
+- Demo arayüz öğeleri gerçek fikstür veya istatistik gibi sunulmaz.
+- Veri kaynağı bağlanmadan gerçek tahmin veya başarı oranı üretilmez.
+- Kaynak, veri zamanı ve eksik alanlar izlenir.
+- API anahtarları tarayıcıya gönderilmez; sunucu tarafında tutulur.
+- Canlı tahmin yalnızca o ana kadar bilinen verileri kullanır.
+- Testler kronolojik yapılır; gelecek bilgisi geçmiş tahminlere sızdırılmaz.
+- Tahminler olasılıksaldır; kesin sonuç veya kazanç garantisi değildir.
 
 ## Teknoloji
 
-- React + Vite
-- Lucide React ikonları
-- Supabase (sonraki aşamada veritabanı ve kullanıcı hesapları için)
-- Futbol veri sağlayıcısı API'si (seçim ve entegrasyon aşamasında)
+- React 18 + Vite
+- Lucide React
+- Supabase (veritabanı ve kullanıcı katmanı için planlandı)
+- Futbol veri sağlayıcısı entegrasyonu (seçim aşamasında)
 
 ## Geliştirme
 
 ```bash
 npm install
 npm run dev
-```
-
-Üretim derlemesi:
-
-```bash
 npm run build
 ```
 
-## Önemli veri ilkeleri
-
-- Arayüzdeki örnek maçlar ve takım bilgileri gerçek zamanlı veri değildir.
-- Veri sağlayıcısı bağlanmadan gerçek maç tahmini veya başarı yüzdesi gösterilmez.
-- API anahtarları tarayıcıya gönderilmez; güvenli sunucu ortamında saklanır.
-- Maç öncesi ve canlı tahminler yalnızca tahmin anında erişilebilir verileri kullanır. Maç sonrası veriler geçmiş tahminlere sızdırılmaz.
-- Tahminler olasılıksaldır; kesin sonuç veya kazanç garantisi vermez.
-
 ## Yol haritası
 
-- [x] Mobil uyumlu ilk arayüz
-- [x] Maç öncesi / canlı / maç sonrası ekranları
-- [x] Analiz kriterleri ve veri şeffaflığı
-- [ ] Supabase projesi ve veritabanı tabloları
-- [ ] Futbol API sağlayıcısı seçimi ve bağlantısı
-- [ ] Gerçek fikstür, sonuç, takım ve oyuncu verileri
-- [ ] Poisson, Dixon-Coles ve Elo analiz motoru
-- [ ] Canlı olay akışı ve canlı olasılık güncellemesi
-- [ ] Tahmin arşivi, maç sonrası rapor ve model performansı
-- [ ] PWA kurulumu ve Android paketleme
+- [x] Mobil uyumlu analiz çalışma alanı
+- [x] Maç öncesi / canlı / maç sonrası ürün akışı
+- [x] Veri şeffaflığı ve model metodolojisi
+- [ ] Supabase şeması, güvenlik politikaları ve kullanıcı kayıtları
+- [ ] Futbol veri sağlayıcısı karşılaştırması ve entegrasyonu
+- [ ] Gerçek fikstür, takım, oyuncu, sonuç ve canlı olay verileri
+- [ ] Poisson, Dixon-Coles ve Elo hesaplama servisi
+- [ ] Tahmin arşivi ve maç sonrası değerlendirme
+- [ ] Kalibrasyon ve kronolojik model doğrulaması
+- [ ] PWA / Android paketleme
