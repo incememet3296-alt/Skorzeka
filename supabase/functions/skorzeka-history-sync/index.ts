@@ -50,7 +50,7 @@ Deno.serve(async(req:Request)=>{
   const league:any=leagueByName.get(norm(source.name));if(!league?.id)continue;
   const file=season+"/"+source.code+".json";
   const response=await fetch("https://raw.githubusercontent.com/openfootball/football.json/master/"+file,{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(20000)});
-  if(response.status===404){errors.push(source.name+" "+season+": arşiv dosyası bulunamadı.");continue;}
+  if(response.status===404){diagnostics.push({league:source.name,season,source_matches:0,imported:0,skipped:0,note:"Bu sezon için kaynak arşiv dosyası bulunmuyor; isteğe bağlı lig atlandı."});continue;}
   if(!response.ok){errors.push(source.name+" "+season+": HTTP "+response.status);continue;}
   const payload=await response.json().catch(()=>null);
   if(!Array.isArray(payload?.matches)){errors.push(source.name+" "+season+": JSON biçimi beklenenden farklı.");continue;}
