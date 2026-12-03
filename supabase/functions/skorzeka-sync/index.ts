@@ -473,11 +473,11 @@ Deno.serve(async (req: Request) => {
         const fpl = await fplResponse.json();
         const fplTeams = new Map((fpl.teams || []).map((team: any) => [team.id, team.name]));
         const teamAliases: Record<string,string> = {
-          "manchester utd": "manchester united", "nott m forest": "nottingham forest",
-          "spurs": "tottenham hotspur", "wolves": "wolverhampton wanderers",
-          "newcastle": "newcastle united", "west ham": "west ham united",
-          "brighton": "brighton hove albion", "bournemouth": "afc bournemouth",
-          "leeds": "leeds united", "burnley": "burnley"
+          "man city": "manchester city", "man utd": "manchester united fc",
+          "nott m forest": "nottingham forest", "spurs": "tottenham",
+          "newcastle": "newcastle", "wolves": "wolverhampton wanderers",
+          "west ham": "west ham united", "brighton": "brighton",
+          "bournemouth": "bournemouth", "leeds": "leeds", "burnley": "burnley"
         };
         const statusMap: Record<string,string> = { a:"available", d:"doubtful", i:"injured", s:"suspended", u:"unavailable" };
         const availabilityRows = (fpl.elements || []).map((player: any) => {
