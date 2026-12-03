@@ -93,6 +93,13 @@ export default function ModelPerformance({ isAdmin = false }) {
         <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th></tr></thead><tbody>
           {[["Maç sonucu (1X2)",backtest.markets.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score]].map(([name,item])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td></tr>)}
         </tbody></table></div>
+        {backtest.markets.one_x_two?.reliability?.length > 0 && <div className="mp-reliability">
+          <b>1X2 olasılık kalibrasyonu</b>
+          <small>Modelin verdiği olasılık aralığı ile gerçekleşen sonuçların oranı</small>
+          <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Olasılık aralığı</th><th>Örnek</th><th>Ortalama olasılık</th><th>Gerçekleşme</th></tr></thead><tbody>
+            {backtest.markets.one_x_two.reliability.map(bin=><tr key={bin.range}><td>{bin.range}</td><td>{bin.count}</td><td>%{bin.mean_probability}</td><td>%{bin.actual_rate}</td></tr>)}
+          </tbody></table></div>
+        </div>}
         <small className="mp-backtest-note">{backtest.note}</small>
       </>}
     </section>}
