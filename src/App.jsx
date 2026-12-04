@@ -62,7 +62,7 @@ function AuthScreen() {
       if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({ email: email.trim().toLowerCase(), password, options: { data: { display_name: name.trim() } } });
         if (error) throw error;
-        if (data.session) setMessage("Hesabın oluşturuldu. Skorzeka'ya giriş yapılıyor...");
+        if (data.session) setMessage("Hesabın oluşturuldu. SKORZE AI'ya giriş yapılıyor...");
         else setMessage("Kayıt başarılı. E-posta adresine gelen doğrulama bağlantısına tıkla; ardından giriş yapabilirsin.");
       } else if (mode === "login") {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
@@ -76,10 +76,10 @@ function AuthScreen() {
     finally { setBusy(false); }
   };
   return <div className="auth-screen"><div className="auth-glow auth-glow-a"/><div className="auth-glow auth-glow-b"/>
-    <div className="auth-card"><div className="auth-brand"><div className="brand-logo"><Activity size={23}/></div><div><b>SKOR<span>ZEKA</span></b><small>FOOTBALL INTELLIGENCE</small></div></div>
+    <div className="auth-card"><div className="auth-brand"><div className="brand-logo"><Activity size={23}/></div><div><b>SKORZE <span>AI</span></b><small>FOOTBALL INTELLIGENCE</small></div></div>
       <div className="auth-kicker"><span className="pulse"/> FUTBOL ANALİZ PLATFORMU</div>
       <h1>{mode === "signup" ? "Hesabını oluştur." : mode === "login" ? "Tekrar hoş geldin." : "Şifreni yenile."}</h1>
-      <p className="auth-subtitle">{mode === "signup" ? "Maç analizlerini kaydetmek ve kişisel çalışma alanını oluşturmak için kayıt ol." : mode === "login" ? "Skorzeka çalışma alanına güvenli şekilde giriş yap." : "Kayıtlı e-posta adresini yaz; sana yenileme bağlantısı gönderelim."}</p>
+      <p className="auth-subtitle">{mode === "signup" ? "Maç analizlerini kaydetmek ve kişisel çalışma alanını oluşturmak için kayıt ol." : mode === "login" ? "SKORZE AI çalışma alanına güvenli şekilde giriş yap." : "Kayıtlı e-posta adresini yaz; sana yenileme bağlantısı gönderelim."}</p>
       <form onSubmit={submit} className="auth-form">
         {mode === "signup" && <label>AD SOYAD<input value={name} onChange={e=>setName(e.target.value)} placeholder="Adın ve soyadın" required autoComplete="name"/></label>}
         <label>E-POSTA<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="ornek@eposta.com" required autoComplete="email"/></label>
@@ -116,7 +116,7 @@ function MiniBars({ title, items = [] }) {
 function AdminDashboard({ data, loading, error, onRefresh }) {
   const users = data?.recent_users || [];
   return <>
-    <PageTitle eyebrow="ADMIN CONTROL CENTER / 08" title="Yönetim" accent="paneli." desc="Skorzeka kullanıcılarını, kayıtları ve uygulama yüklemelerini tek merkezden takip et." right={<button className="btn-secondary" onClick={onRefresh}><RefreshCw size={15}/> Verileri yenile</button>}/>
+    <PageTitle eyebrow="ADMIN CONTROL CENTER / 08" title="Yönetim" accent="paneli." desc="SKORZE AI kullanıcılarını, kayıtları ve uygulama yüklemelerini tek merkezden takip et." right={<button className="btn-secondary" onClick={onRefresh}><RefreshCw size={15}/> Verileri yenile</button>}/>
     {error && <div className="admin-error"><AlertTriangle size={17}/>{error}</div>}
     {loading && !data ? <div className="surface admin-loading">Yönetim verileri yükleniyor...</div> : <>
       <div className="admin-metrics">
@@ -195,9 +195,9 @@ function App() {
           window.localStorage.setItem("skorzeka_pwa_install_id", installId);
         }
         const { error } = await supabase.rpc("skorzeka_record_install", { p_install_id: installId });
-        if (error) console.warn("Skorzeka install analytics:", error.message);
+        if (error) console.warn("SKORZE AI install analytics:", error.message);
       } catch (error) {
-        console.warn("Skorzeka install analytics unavailable:", error);
+        console.warn("SKORZE AI install analytics unavailable:", error);
       }
     };
     recordInstall();
@@ -227,18 +227,18 @@ function App() {
     setReport({ home: home.trim(), away: away.trim(), competition: competition.trim(), date: matchDate });
   };
 
-  if (authLoading) return <div className="auth-loading"><div className="brand-logo"><Activity size={22}/></div><span>Skorzeka hazırlanıyor...</span></div>;
+  if (authLoading) return <div className="auth-loading"><div className="brand-logo"><Activity size={22}/></div><span>SKORZE AI hazırlanıyor...</span></div>;
   if (!session) return <AuthScreen />;
   return <div className="app">
     <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
-      <div className="brand"><div className="brand-logo"><Activity size={22}/></div><div><b>SKOR<span>ZEKA</span></b><small>FOOTBALL INTELLIGENCE</small></div><button className="close-mobile" onClick={() => setMobileOpen(false)}><X size={19}/></button></div>
-      <div className="workspace"><span className="workspace-label">WORKSPACE</span><div className="workspace-select"><div className="workspace-avatar">S</div><span><b>Skorzeka Studio</b><small>Analiz çalışma alanı</small></span><ChevronDown size={15}/></div></div>
+      <div className="brand"><div className="brand-logo"><Activity size={22}/></div><div><b>SKORZE <span>AI</span></b><small>FOOTBALL INTELLIGENCE</small></div><button className="close-mobile" onClick={() => setMobileOpen(false)}><X size={19}/></button></div>
+      <div className="workspace"><span className="workspace-label">WORKSPACE</span><div className="workspace-select"><div className="workspace-avatar">S</div><span><b>SKORZE AI Studio</b><small>Analiz çalışma alanı</small></span><ChevronDown size={15}/></div></div>
       {filteredNav.map(group => <div className="nav-group" key={group.section}><span className="nav-label">{group.section}</span>{group.items.map(item => <button key={item.id} className={active === item.id ? "nav-link selected" : "nav-link"} onClick={() => go(item.id)}><item.icon size={17}/><span>{item.label}</span>{item.id === "live" && <i className="live-tag">LIVE</i>}</button>)}</div>)}
-      <div className="sidebar-bottom"><div className="sidebar-help"><div className="help-symbol"><CircleHelp size={17}/></div><b>Skorzeka nasıl çalışır?</b><p>Veri kaynakları, modeller ve analiz metodolojisini keşfet.</p><button onClick={() => go("insights")}>Sistemi keşfet <ArrowUpRight size={14}/></button></div><div className="profile-row"><div className="profile-avatar">SZ</div><span><b>{session.user.user_metadata?.display_name || session.user.email}</b><small>{isAdmin ? "Yönetici hesabı" : "Üye hesabı"}</small></span><Settings2 size={16}/></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-help"><div className="help-symbol"><CircleHelp size={17}/></div><b>SKORZE AI nasıl çalışır?</b><p>Veri kaynakları, modeller ve analiz metodolojisini keşfet.</p><button onClick={() => go("insights")}>Sistemi keşfet <ArrowUpRight size={14}/></button></div><div className="profile-row"><div className="profile-avatar">SZ</div><span><b>{session.user.user_metadata?.display_name || session.user.email}</b><small>{isAdmin ? "Yönetici hesabı" : "Üye hesabı"}</small></span><Settings2 size={16}/></div></div>
     </aside>
     {mobileOpen && <button className="scrim" aria-label="Menüyü kapat" onClick={() => setMobileOpen(false)}/>}
     <main className="main">
-      <header className="topbar"><div className="top-left"><button className="menu-toggle" onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="crumb"><span>Skorzeka</span><ChevronRight size={14}/><b>{current}</b></div></div><div className="top-right"><div className="connection"><i/> BETA · Veri bağlantısı</div><button className="top-icon" aria-label="Bildirimler"><Bell size={18}/><i/></button><div className="top-profile" title={session.user.email}>SZ</div><button className="auth-logout" onClick={() => supabase.auth.signOut()}>Çıkış yap</button></div></header>
+      <header className="topbar"><div className="top-left"><button className="menu-toggle" onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="crumb"><span>SKORZE AI</span><ChevronRight size={14}/><b>{current}</b></div></div><div className="top-right"><div className="connection"><i/> BETA · Veri bağlantısı</div><button className="top-icon" aria-label="Bildirimler"><Bell size={18}/><i/></button><div className="top-profile" title={session.user.email}>SZ</div><button className="auth-logout" onClick={() => supabase.auth.signOut()}>Çıkış yap</button></div></header>
       <div className="content">
         {active === "overview" && <>
           <div className="hero"><div><div className="hero-kicker"><span className="pulse"/> FUTBOL ANALİZ PLATFORMU <span className="hero-version">BETA / 0.3</span></div><h1>Futbolu verilerle<br/><em>analiz et.</em></h1><p>Her maçın istatistiklerini, olasılıklarını ve performansını tek merkezden incele.</p><div className="hero-actions"><button className="btn-primary" onClick={() => go("prematch")}><ScanSearch size={16}/> Yeni maç analizi <ArrowUpRight size={15}/></button><button className="btn-secondary" onClick={() => go("insights")}>Analiz metodolojisi <ChevronRight size={15}/></button></div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orb-core"><Activity size={43}/></div><span className="orbit-node node-a"><Target size={16}/></span><span className="orbit-node node-b"><BarChart3 size={16}/></span><span className="orbit-node node-c"><Zap size={16}/></span><div className="art-caption"><span>ANALYTICS ENGINE</span><b>3-PHASE INTELLIGENCE</b></div></div></div>
