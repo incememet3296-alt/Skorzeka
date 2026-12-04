@@ -1,4 +1,4 @@
-const CACHE_NAME = "skorzeka-shell-v1";
+const CACHE_NAME = "skorze-ai-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/skorzeka.svg"];
 
 self.addEventListener("install", event => {
