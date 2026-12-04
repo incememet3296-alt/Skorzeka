@@ -1,4 +1,4 @@
-name: Skorzeka build check
+name: SKORZE AI build check
 
 on:
   push:
