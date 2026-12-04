@@ -1,7 +1,7 @@
 {
-  "name": "Skorzeka - Akıllı Maç Analizi",
-  "short_name": "Skorzeka",
-  "description": "Maç öncesi, canlı maç ve maç sonrası futbol analiz platformu.",
+  "name": "SKORZE AI - Futbol Analiz Platformu",
+  "short_name": "SKORZE AI",
+  "description": "Maç öncesi, canlı ve maç sonrası veri odaklı futbol analiz platformu.",
   "lang": "tr",
   "start_url": "/",
   "display": "standalone",
