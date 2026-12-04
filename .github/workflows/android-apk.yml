@@ -1,4 +1,4 @@
-name: Skorzeka Android APK
+name: SKORZE AI Android APK
 
 on:
   push:
@@ -50,9 +50,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-v1.0.${{ github.run_number }}
-          name: Skorzeka Android APK v1.0.${{ github.run_number }}
+          name: SKORZE AI Android APK v1.0.${{ github.run_number }}
           body: |
-            Skorzeka Android WebView APK.
+            SKORZE AI Android WebView APK.
             This is a sideload/test build signed with a temporary runner-generated debug key. It is not a Google Play production release. Uninstall an older test build before installing a newer one.
           files: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
           generate_release_notes: false
