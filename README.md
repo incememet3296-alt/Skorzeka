@@ -1,6 +1,6 @@
-# Skorzeka
+# SKORZE AI
 
-Skorzeka, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık üretmek ve maç sonuçları geldikçe tahmin kalitesini ölçmek için geliştirilen mobil uyumlu futbol analiz platformudur.
+SKORZE AI, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık üretmek ve maç sonuçları geldikçe tahmin kalitesini ölçmek için geliştirilen mobil uyumlu futbol analiz platformudur.
 
 ## Çalışan özellikler
 
@@ -16,13 +16,13 @@ Skorzeka, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık ür
 - **Maç sonrası:** Tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır. Ücretsiz kaynakların sağladığı gol dakikaları da gösterilir.
 - **Model performansı:** Sonuçlanmış tahminler üzerinden doğruluk, Brier skoru ve Log Loss hesaplanır.
 - **Yönetici geriye dönük testi:** Geçmiş maçlar kronolojik sırayla tekrar işlenir; her maç için yalnızca o tarihten önceki sonuçlar kullanılarak 1X2, gol ve KG tahminleri ölçülür. Olasılık kalibrasyon aralıkları da raporlanır.
-- **PWA:** Android tarayıcısından ana ekrana kurulabilir. Android için son test APK'sı [v1.0.10 sürümünde](https://github.com/incememet3296-alt/Skorzeka/releases/tag/apk-v1.0.10) yayımlandı. Bu WebView test paketi Google Play üretim imzası taşımaz; Play Store yayını için ayrı özel üretim anahtarı gerekir. Önceki v1.0.6 test paketi kullanılmamalıdır.
+- **PWA:** Android tarayıcısından ana ekrana kurulabilir. Android için son test APK'sı [v1.0.10 sürümünde](https://github.com/incememet3296-alt/SKORZE AI/releases/tag/apk-v1.0.10) yayımlandı. Bu WebView test paketi Google Play üretim imzası taşımaz; Play Store yayını için ayrı özel üretim anahtarı gerekir. Önceki v1.0.6 test paketi kullanılmamalıdır.
 
 ## Veri kaynakları ve kapsam
 
 ### Anahtarsız ücretsiz kaynak
 
-OpenLigaDB, API anahtarı veya üyelik gerektirmeden maç verisi sağlar. Şu an Skorzeka senkronizasyonu şu ligleri kullanır:
+OpenLigaDB, API anahtarı veya üyelik gerektirmeden maç verisi sağlar. Şu an SKORZE AI senkronizasyonu şu ligleri kullanır:
 
 - Bundesliga
 - Premier League
@@ -49,7 +49,7 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 - OpenFootball arşivi: https://github.com/openfootball/football.json
 - Open-Matchday: https://github.com/oladeeayo/open-matchday
 
-**Önemli sınırlar:** İddaa'nın herkese açık, resmî bir maç listesi API'si doğrulanmadı. Bu nedenle Skorzeka iddaa bülteninin tamamını aldığını iddia etmez. Ücretsiz kaynaklarda bütün ligler için gerçek xG, sakatlık listesi ve doğrulanmış ilk 11 kapsamı yoktur. Eksik veriler sıfırla doldurulmaz ve tahmin motoruna sahte bilgi olarak eklenmez.
+**Önemli sınırlar:** İddaa'nın herkese açık, resmî bir maç listesi API'si doğrulanmadı. Bu nedenle SKORZE AI iddaa bülteninin tamamını aldığını iddia etmez. Ücretsiz kaynaklarda bütün ligler için gerçek xG, sakatlık listesi ve doğrulanmış ilk 11 kapsamı yoktur. Eksik veriler sıfırla doldurulmaz ve tahmin motoruna sahte bilgi olarak eklenmez.
 
 ## Analiz motoru
 
