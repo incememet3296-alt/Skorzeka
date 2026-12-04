@@ -93,3 +93,10 @@ npm run build
 - Fikstürler harici maç kimliği üzerinden tekrar eklenmeyecek şekilde upsert edilir.
 - RLS kullanıcı verilerini ve yönetici işlemlerini sınırlar.
 - Canlı analiz yalnızca o ana kadar elde edilmiş verileri kullanmalıdır.
+
+
+## Ticari kullanım ve veri lisansları
+
+SKORZE AI ileride reklam, abonelik veya ücretli analiz sunabilir. Bu nedenle her veri kaynağı ticari kullanım hakkı açısından ayrı değerlendirilir. Ücretsiz erişim, otomatik olarak ticari kullanım izni anlamına gelmez. Open-Matchday ve StatsBomb Open Data gibi ticari olmayan/araştırma kapsamındaki kaynaklar, gerekli yazılı izin alınmadan gelir getirici özelliklerde kullanılmamalıdır. OpenLigaDB ticari kullanıma ODbL 1.0 koşulları ve kaynak gösterme yükümlülüğüyle izin verir. OpenFootball geçmiş sonuç verisi CC0-1.0 olarak kullanılabilir. OpenFoot ve diğer sağlayıcıların ticari gösterim, önbellekleme ve türetilmiş analiz hakları ilgili plan/sözleşme üzerinden ayrıca doğrulanmalıdır.
+
+Ayrıntılı kaynak envanteri ve yayın öncesi kontrol listesi: [Ticari Veri ve Lisans Politikası](docs/COMMERCIAL_DATA_LICENSE_POLICY.md).
