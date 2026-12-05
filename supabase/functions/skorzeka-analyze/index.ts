@@ -278,9 +278,39 @@ Deno.serve(async (req: Request) => {
   const h = homeHistory.length ? weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id) : { gf: leagueHome, ga: leagueAway, n: 0 };
   const a = awayHistory.length ? weightedAverage(useAwayVenue ? awayVenueHistory : awayHistory, match.away_team_id) : { gf: leagueAway, ga: leagueHome, n: 0 };
   const teamStrength = fitTimeDecayedTeamStrength(baselineRows, match.home_team_id, match.away_team_id, match.kickoff_at, leagueHome, leagueAway);
-  const lambdaHome = teamStrength.lambdaHome;
-  const lambdaAway = teamStrength.lambdaAway;
-  const modelName = "SKORZE AI Time-Weighted Dixon-Coles v4";
+  // Current-season performance is treated as the strongest signal of a team's present level.
+  // Prior seasons remain a stabilizing prior, not the primary description of today's squad.
+  const seasonForm = (rows: any[], teamId: string) => {
+    const recent = rows.filter((m: any) => m.home_team_id === teamId || m.away_team_id === teamId)
+      .sort((x: any, y: any) => new Date(y.kickoff_at).getTime() - new Date(x.kickoff_at).getTime()).slice(0, 10);
+    let gf = 0, ga = 0, expectedFor = 0, expectedAgainst = 0, weightSum = 0;
+    recent.forEach((m: any, i: number) => {
+      const isHome = m.home_team_id === teamId;
+      const weight = Math.pow(0.5, i / 3);
+      gf += Number(isHome ? m.home_score : m.away_score) * weight;
+      ga += Number(isHome ? m.away_score : m.home_score) * weight;
+      expectedFor += (isHome ? leagueHome : leagueAway) * weight;
+      expectedAgainst += (isHome ? leagueAway : leagueHome) * weight;
+      weightSum += weight;
+    });
+    const matches = recent.length;
+    return {
+      matches,
+      last_five: recent.slice(0, 5).length,
+      goals_for_per_match: weightSum ? Number((gf / weightSum).toFixed(2)) : null,
+      goals_against_per_match: weightSum ? Number((ga / weightSum).toFixed(2)) : null,
+      attack_ratio: expectedFor ? clamp(gf / expectedFor, 0.65, 1.45) : 1,
+      defensive_vulnerability: expectedAgainst ? clamp(ga / expectedAgainst, 0.65, 1.45) : 1,
+      blend_weight: Math.min(0.75, matches / (matches + 4))
+    };
+  };
+  const homeSeasonForm = seasonForm(homeHistory, match.home_team_id);
+  const awaySeasonForm = seasonForm(awayHistory, match.away_team_id);
+  const homeFormFactor = clamp(homeSeasonForm.attack_ratio * awaySeasonForm.defensive_vulnerability, 0.65, 1.45);
+  const awayFormFactor = clamp(awaySeasonForm.attack_ratio * homeSeasonForm.defensive_vulnerability, 0.65, 1.45);
+  const lambdaHome = clamp(teamStrength.lambdaHome * Math.exp(homeSeasonForm.blend_weight * Math.log(homeFormFactor)), 0.15, 4.5);
+  const lambdaAway = clamp(teamStrength.lambdaAway * Math.exp(awaySeasonForm.blend_weight * Math.log(awayFormFactor)), 0.15, 4.5);
+  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v5";
   const teamModelWeight = 1;
   const runtimeConfig = { status: "time_decayed_attack_defence", validation_samples: 0, validation_brier: null, baseline_validation_brier: null };
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
@@ -386,7 +416,11 @@ Deno.serve(async (req: Request) => {
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
     expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Sağlayıcı xG verisi değil; son üç yıla kadar aynı ligdeki maçlardan 210 günlük zaman ağırlığıyla öğrenilmiş hücum/savunma gücü ve lig gol ortalaması." },
-    recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
+    recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
+    current_season_form: {
+      home: homeSeasonForm, away: awaySeasonForm,
+      note: "Bu sezonun son 10 maçı, son 3 maç yarı ömürlü ağırlıkla değerlendirilir. Mevcut sezon örneklemi arttıkça tahmini en fazla %75 oranında düzeltir; eski sezonlar yalnızca başlangıç/prior gücü sağlar. Transfer ve kadro değişiklikleri doğrudan oyuncu verisiyle değil, mevcut sezon saha performansına yansıdığı ölçüde yakalanır."
+    },
     fixture_load: { home: homeFixtureLoad, away: awayFixtureLoad, note: "Dinlenme ve maç yoğunluğu yalnızca kayıtlı geçmiş maçlardan hesaplanır; seyahat mesafesi ve antrenman yükü dahil değildir. Bu bağlam verileri henüz olasılık ağırlığına eklenmez." },
     head_to_head: h2h,
     match_statistics: { home: homeMatchStats, away: awayMatchStats, note: "İstatistik kapsamı lige ve maç kaynağına göre değişir; eksik alanlar sıfır kabul edilmez ve henüz gol modeline ağırlık olarak eklenmez." },
@@ -396,14 +430,14 @@ Deno.serve(async (req: Request) => {
       home: homeAvailability, away: awayAvailability,
       note: availabilitySupported ? "Premier League oyuncu durumları; sakat, şüpheli, cezalı ve uygun olmayan oyuncular. Bu veri henüz gol olasılığına ağırlık olarak eklenmez." : "Bu lig için ücretsiz, güvenilir ve güncel oyuncu eksik kaynağı bağlı değil."
     },
-    season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, historical_window_years: 3 },
+    season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, previous_seasons_role: "stabilizing_prior_only", historical_window_years: 3 },
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     data_coverage_details: dataCoverageDetails,
     first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, note: "İlk yarı gol oranı, iki takımın kayıtlı geçmiş maçlarındaki devre skorlarından tahmin edilir; yeterli veri yoksa %45 nötr öncül kullanılır." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
-    model_note: "Zaman ağırlıklı Dixon–Coles v4: aynı organizasyonun son üç yıla kadar maçlarından hücum ve savunma gücü ayrı ayrı öğrenilir; 210 günlük yarı ömür ve küçük örneklem daraltması kullanılır. Başlama saatinden sonraki hiçbir veri modele girmez."
+    model_note: "Current-Season Adaptive Dixon–Coles v5: önceki sezonlar yalnızca başlangıç gücü/prior sağlar; mevcut sezonun son 10 maçı ve özellikle son 3 maçı, takımın güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
   // All displayed markets are derived from the same coherent score distribution.
   // We retain historical miss diagnostics, but do not independently recalibrate markets
