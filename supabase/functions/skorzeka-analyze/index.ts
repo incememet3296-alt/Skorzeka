@@ -193,7 +193,7 @@ Deno.serve(async (req: Request) => {
   const a = awayHistory.length
     ? weightedAverage(useAwayVenue ? awayVenueHistory : awayHistory, match.away_team_id)
     : { gf: leagueAway, ga: leagueHome, n: 0 };
-  // Team form is based only on this competition's current-season matches.
+  // Team form uses all available current-season competitions; the league baseline remains competition-specific.
   // Missing team history falls back to the current-season league average without blocking analysis.
   const hGF = h.gf, hGA = h.ga, aGF = a.gf, aGA = a.ga;
   const rawHomeLambda = leagueHome * (hGF / Math.max(leagueHome, 0.25)) * (aGA / Math.max(leagueHome, 0.25));
@@ -265,7 +265,7 @@ Deno.serve(async (req: Request) => {
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     model_weights: { team_performance: 0.7, current_season_league_average: 0.3 },
-    model_note: "Poisson + Dixon–Coles. Yalnızca bu sezonun aynı ligindeki tamamlanmış maçlar kullanılır; takım performansı %70, lig ortalaması %30 ağırlıktadır. Geçmiş sezon ve canlı maç verisi kullanılmaz."
+    model_note: "Poisson + Dixon–Coles. Takım performansı bu sezon oynanan tüm organizasyonlardaki tamamlanmış maçlardan (%70), lig ortalaması analiz edilen organizasyonun bu sezon maçlarından (%30) hesaplanır. Geçmiş sezon ve canlı maç verisi kullanılmaz."
   };
   // Learn only from settled predictions in this same league and season.
   const priorMatchIds = baselineRows.map((m: any) => m.id);
