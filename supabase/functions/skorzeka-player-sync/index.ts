@@ -8,8 +8,23 @@ const cors = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
-const norm = (s: string) => (s || "").toLowerCase().normalize("NFD")
-  .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (s: string) => {
+  const key = (s || "").toLowerCase().normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/\\b(fc|cf|afc|cfc|sc|ac|as|the)\\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+  const aliases: Record<string, string> = {
+    "man city": "manchester city",
+    "man utd": "manchester utd",
+    "manchester united": "manchester utd",
+    "spurs": "tottenham",
+    "tottenham hotspur": "tottenham",
+    "wolves": "wolverhampton",
+    "brighton": "brighton hove albion",
+    "west ham": "west ham united"
+  };
+  return aliases[key] || key;
+};
 const positions: Record<number, string> = { 1: "Goalkeeper", 2: "Defender", 3: "Midfielder", 4: "Forward" };
 
 Deno.serve(async (req: Request) => {
