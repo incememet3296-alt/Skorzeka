@@ -83,28 +83,29 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Maçın başlama zamanı geçmiş veya karşılaşma analiz için uygun durumda değil. Yalnızca başlamamış maçlar analiz edilir." }, 409);
   }
 
+  if (!match.league_id) return json({ error: "Maçın lig bilgisi eksik; lig ortalaması hesaplanamıyor." }, 422);
+  const { data: leagueInfo, error: leagueInfoError } = await db.from("leagues").select("name,season").eq("id", match.league_id).maybeSingle();
+  if (leagueInfoError || !leagueInfo) return json({ error: "Lig/sezon bilgisi alınamadı." }, 500);
+  const seasonText = String(leagueInfo.season || new Date(match.kickoff_at).getUTCFullYear());
+  const seasonMatch = seasonText.match(/(20\\d{2})/);
+  const seasonYear = seasonMatch ? Number(seasonMatch[1]) : new Date(match.kickoff_at).getUTCFullYear();
+  const seasonStart = new Date(Date.UTC(seasonYear, 6, 1));
+  const seasonEnd = new Date(Date.UTC(seasonYear + 1, 6, 1));
+  const seasonStartIso = seasonStart.toISOString();
+  const seasonEndIso = seasonEnd.toISOString();
+
   const { data: teams, error: teamsError } = await db.from("teams").select("id,name").in("id", [match.home_team_id, match.away_team_id]);
   if (teamsError) return json({ error: "Takım bilgileri alınamadı." }, 500);
   const homeTeam = (teams || []).find((t: any) => t.id === match.home_team_id);
   const awayTeam = (teams || []).find((t: any) => t.id === match.away_team_id);
   if (!homeTeam || !awayTeam) return json({ error: "Maçın takım kayıtları eksik." }, 422);
 
-  const { data: homeRows, error: homeError } = await db.from("matches").select("id,home_team_id,away_team_id,home_score,away_score,kickoff_at,league_id").or("home_team_id.eq." + match.home_team_id + ",away_team_id.eq." + match.home_team_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(20);
-  const { data: awayRows, error: awayError } = await db.from("matches").select("id,home_team_id,away_team_id,home_score,away_score,kickoff_at,league_id").or("home_team_id.eq." + match.away_team_id + ",away_team_id.eq." + match.away_team_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(20);
+  const { data: homeRows, error: homeError } = await db.from("matches").select("id,home_team_id,away_team_id,home_score,away_score,kickoff_at,league_id").eq("league_id", match.league_id).gte("kickoff_at", seasonStartIso).lt("kickoff_at", seasonEndIso).or("home_team_id.eq." + match.home_team_id + ",away_team_id.eq." + match.home_team_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(20);
+  const { data: awayRows, error: awayError } = await db.from("matches").select("id,home_team_id,away_team_id,home_score,away_score,kickoff_at,league_id").eq("league_id", match.league_id).gte("kickoff_at", seasonStartIso).lt("kickoff_at", seasonEndIso).or("home_team_id.eq." + match.away_team_id + ",away_team_id.eq." + match.away_team_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(20);
   if (homeError || awayError) return json({ error: "Takım geçmişi alınamadı." }, 500);
 
   const homeHistory = (homeRows || []).slice(0, 12);
   const awayHistory = (awayRows || []).slice(0, 12);
-  if (homeHistory.length < 2 || awayHistory.length < 2) {
-    return json({
-      error: "Güvenilir analiz için iki takımın da en az 2 tamamlanmış geçmiş maçı gerekiyor.",
-      code: "insufficient_history",
-      required_per_team: 2,
-      available: { home: homeHistory.length, away: awayHistory.length },
-      hint: "İki takımın geçmişinde en az 2 tamamlanmış maç bulunduğunda yeniden analiz edilebilir."
-    }, 422);
-  }
-
   const targetKickoffMs = new Date(match.kickoff_at).getTime();
   const getFixtureLoad = (history: any[]) => {
     const daysSince = (m: any) => Math.max(0, (targetKickoffMs - new Date(m.kickoff_at).getTime()) / 86400000);
@@ -133,15 +134,18 @@ Deno.serve(async (req: Request) => {
     recent: h2hRows.map((m: any) => ({ date: m.kickoff_at, home_score: m.home_score, away_score: m.away_score, home_team_id: m.home_team_id }))
   };
 
-  let baselineRows: any[] = [];
-  if (match.league_id) {
-    const { data } = await db.from("matches").select("home_score,away_score,home_team_id,away_team_id,kickoff_at").eq("league_id", match.league_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(250);
-    baselineRows = data || [];
-  }
-  if (baselineRows.length < 10) baselineRows = [...homeHistory, ...awayHistory];
-  const avg = (values: number[]) => values.reduce((a,b) => a+b, 0) / Math.max(values.length, 1);
-  const leagueHome = avg(baselineRows.map(m => Number(m.home_score)));
-  const leagueAway = avg(baselineRows.map(m => Number(m.away_score)));
+  const { data: baselineRowsRaw, error: baselineError } = await db.from("matches")
+    .select("id,home_score,away_score,home_team_id,away_team_id,kickoff_at")
+    .eq("league_id", match.league_id).gte("kickoff_at", seasonStartIso).lt("kickoff_at", match.kickoff_at)
+    .eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null)
+    .order("kickoff_at", { ascending: false }).limit(250);
+  if (baselineError) return json({ error: "Bu sezonun lig ortalaması alınamadı: " + baselineError.message }, 500);
+  const baselineRows = baselineRowsRaw || [];
+  const avg = (values: number[]) => values.length ? values.reduce((a,b) => a+b, 0) / values.length : 0;
+  // No previous-season data is used. If this season has no completed league match yet,
+  // use a conservative neutral prior and clearly disclose the missing sample.
+  const leagueHome = baselineRows.length ? avg(baselineRows.map(m => Number(m.home_score))) : 1.45;
+  const leagueAway = baselineRows.length ? avg(baselineRows.map(m => Number(m.away_score))) : 1.15;
   const homeVenueHistory = homeHistory.filter(m => m.home_team_id === match.home_team_id);
   const awayVenueHistory = awayHistory.filter(m => m.away_team_id === match.away_team_id);
   const historyMatchIds = [...new Set([...homeHistory, ...awayHistory].map(m => m.id))];
@@ -168,8 +172,6 @@ Deno.serve(async (req: Request) => {
   };
   const homeMatchStats = summarizeStats(match.home_team_id);
   const awayMatchStats = summarizeStats(match.away_team_id);
-  const { data: leagueInfo, error: leagueInfoError } = await db.from("leagues").select("name").eq("id", match.league_id).maybeSingle();
-  if (leagueInfoError) return json({ error: "Lig bilgisi alınamadı: " + leagueInfoError.message }, 500);
   let homeAvailability: any[] = [], awayAvailability: any[] = [];
   const availabilitySupported = String(leagueInfo?.name || "").toLowerCase().includes("premier");
   if (availabilitySupported) {
@@ -184,40 +186,24 @@ Deno.serve(async (req: Request) => {
   }
   const useHomeVenue = homeVenueHistory.length >= 3;
   const useAwayVenue = awayVenueHistory.length >= 3;
-  const h = weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id);
-  const a = weightedAverage(useAwayVenue ? awayVenueHistory : awayHistory, match.away_team_id);
-  const shrink = (value: number, baseline: number, n: number) => (value * Math.min(n / 10, 0.8)) + baseline * (1 - Math.min(n / 10, 0.8));
-  const hGF = shrink(h.gf, leagueHome, h.n), hGA = shrink(h.ga, leagueAway, h.n);
-  const aGF = shrink(a.gf, leagueAway, a.n), aGA = shrink(a.ga, leagueHome, a.n);
-  // Global Elo is reconstructed chronologically from every available completed match,
-  // not just the two clubs' last few fixtures.
-  const eloRows: any[] = [];
-  for (let offset = 0; offset < 10000; offset += 1000) {
-    const { data, error } = await db.from("matches")
-      .select("home_team_id,away_team_id,home_score,away_score,kickoff_at")
-      .eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null)
-      .lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: true })
-      .range(offset, offset + 999);
-    if (error) return json({ error: "Takım güç geçmişi alınamadı: " + error.message }, 500);
-    eloRows.push(...(data || []));
-    if (!data || data.length < 1000) break;
-  }
-  const eloRatings = buildGlobalElo(eloRows);
-  const eloHome = eloRatings[match.home_team_id] ?? 1500;
-  const eloAway = eloRatings[match.away_team_id] ?? 1500;
-  const eloDifference = eloHome + 55 - eloAway;
-  // Elo influences expected goals before the score matrix is built. All markets
-  // below are then calculated from this single coherent distribution.
-  const eloFactor = Math.max(0.88, Math.min(1.14, Math.exp(eloDifference / 400 * 0.18)));
+  const h = homeHistory.length
+    ? weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id)
+    : { gf: leagueHome, ga: leagueAway, n: 0 };
+  const a = awayHistory.length
+    ? weightedAverage(useAwayVenue ? awayVenueHistory : awayHistory, match.away_team_id)
+    : { gf: leagueAway, ga: leagueHome, n: 0 };
+  // Team form is based only on this competition's current-season matches.
+  // Missing team history falls back to the current-season league average without blocking analysis.
+  const hGF = h.gf, hGA = h.ga, aGF = a.gf, aGA = a.ga;
   const rawHomeLambda = leagueHome * (hGF / Math.max(leagueHome, 0.25)) * (aGA / Math.max(leagueHome, 0.25));
   const rawAwayLambda = leagueAway * (aGF / Math.max(leagueAway, 0.25)) * (hGA / Math.max(leagueAway, 0.25));
-  const lambdaHome = Math.max(0.15, Math.min(4.5, rawHomeLambda * eloFactor));
-  const lambdaAway = Math.max(0.15, Math.min(4.5, rawAwayLambda / eloFactor));
+  const lambdaHome = Math.max(0.15, Math.min(4.5, rawHomeLambda));
+  const lambdaAway = Math.max(0.15, Math.min(4.5, rawAwayLambda));
 
   const matrix: number[][] = [];
   let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0;
   const maxGoals = 12;
-  const teamModelWeight = 0.2;
+  const teamModelWeight = 0.7;
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
     let p = poisson(homeLambda, hg) * poisson(awayLambda, ag);
     const rho = -0.06;
@@ -255,14 +241,14 @@ Deno.serve(async (req: Request) => {
   const scores: any[] = [];
   for (let hg = 0; hg <= 7; hg++) for (let ag = 0; ag <= 7; ag++) scores.push({ score: hg + "-" + ag, probability: Number((matrix[hg][ag] / total * 100).toFixed(2)) });
   scores.sort((x,y) => y.probability - x.probability);
-  const dataCoverage = Math.round(Math.min(95,
-    20 + Math.min(homeHistory.length, 12) * 2 + Math.min(awayHistory.length, 12) * 2 +
-    Math.min(baselineRows.length, 200) * 0.08 + Math.min(eloRows.length, 1000) * 0.015
+  const dataCoverage = Math.round(Math.min(100,
+    (homeHistory.length ? 25 : 0) + (awayHistory.length ? 25 : 0) +
+    Math.min(baselineRows.length, 100) * 0.5
   ));
-  const confidence = dataCoverage; // Kept for older clients; this is coverage, not calibrated confidence.
-  const summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
+  const confidence = null; // No calibrated confidence claim until this season's outcomes validate it.
+  let summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
   const metrics = {
-    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorzeka gol modeli; %20 takım modeli + %80 lig baz çizgisi. Sağlayıcı xG verisi değildir." },
+    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorze AI gol modeli; %70 bu sezon takım performansı + %30 bu sezon lig ortalaması. Sağlayıcı xG verisi değildir." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     fixture_load: { home: homeFixtureLoad, away: awayFixtureLoad, note: "Dinlenme ve maç yoğunluğu yalnızca kayıtlı geçmiş maçlardan hesaplanır; seyahat mesafesi ve antrenman yükü dahil değildir. Bu bağlam verileri henüz olasılık ağırlığına eklenmez." },
     head_to_head: h2h,
@@ -273,14 +259,62 @@ Deno.serve(async (req: Request) => {
       home: homeAvailability, away: awayAvailability,
       note: availabilitySupported ? "Premier League oyuncu durumları; sakat, şüpheli, cezalı ve uygun olmayan oyuncular. Bu veri henüz gol olasılığına ağırlık olarak eklenmez." : "Bu lig için ücretsiz, güvenilir ve güncel oyuncu eksik kaynağı bağlı değil."
     },
-    elo: { home: Math.round(eloHome), away: Math.round(eloAway), home_advantage: 55, matches_processed: eloRows.length },
+    season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: false },
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
-    model_note: "Poisson + Dixon–Coles + kronolojik genel Elo. Tek skor dağılımı %20 takım modeli ve %80 lig baz çizgisini birleştirir; sağlayıcı xG verisi değildir ve tahminler kesin sonuç değildir."
+    model_weights: { team_performance: 0.7, current_season_league_average: 0.3 },
+    model_note: "Poisson + Dixon–Coles. Yalnızca bu sezonun aynı ligindeki tamamlanmış maçlar kullanılır; takım performansı %70, lig ortalaması %30 ağırlıktadır. Geçmiş sezon ve canlı maç verisi kullanılmaz."
   };
+  // Learn only from settled predictions in this same league and season.
+  const priorMatchIds = baselineRows.map((m: any) => m.id);
+  let learningRows: any[] = [];
+  if (priorMatchIds.length) {
+    const { data: prior, error: learningError } = await db.from("predictions")
+      .select("match_id,market,selection,result,probability,created_at")
+      .in("match_id", priorMatchIds).not("result", "is", null)
+      .order("created_at", { ascending: false }).limit(3000);
+    if (learningError) return json({ error: "Bu sezonun tahmin değerlendirmeleri alınamadı: " + learningError.message }, 500);
+    const unique = new Map<string, any>();
+    for (const row of prior || []) {
+      const key = [row.match_id, row.market, row.selection].join("|");
+      if (!unique.has(key)) unique.set(key, row);
+    }
+    learningRows = [...unique.values()];
+  }
+  const marketLearning: any = {};
+  const blend = (model: number[], empirical: number[], weight = 0.15) => {
+    const values = model.map((p, i) => p * (1 - weight) + (empirical[i] || 0) * weight);
+    const sum = values.reduce((a, b) => a + b, 0);
+    return values.map(v => sum ? v / sum : 0);
+  };
+  const calibrate = (market: string, selections: string[], current: number[]) => {
+    const rows = learningRows.filter(r => r.market === market && selections.includes(r.selection));
+    const matchIds = new Set(rows.map(r => r.match_id));
+    if (matchIds.size < 10) {
+      marketLearning[market] = { samples: matchIds.size, applied: false, reason: "En az 10 tamamlanmış sezon içi örnek gerekli." };
+      return current;
+    }
+    const empirical = selections.map(selection => {
+      const selected = rows.filter(r => r.selection === selection);
+      const wins = selected.filter(r => r.result === "won").length;
+      return wins / Math.max(selected.length, 1);
+    });
+    marketLearning[market] = { samples: matchIds.size, applied: true, weight: 0.15, empirical };
+    return blend(current, empirical, 0.15);
+  };
+  const p1 = calibrate("1x2", ["home", "draw", "away"], [probabilities.home_win / 100, probabilities.draw / 100, probabilities.away_win / 100]);
+  [probabilities.home_win, probabilities.draw, probabilities.away_win] = p1.map(v => Number((v * 100).toFixed(1)));
+  const pTotal = calibrate("total_goals", ["over_2_5", "under_2_5"], [probabilities.over_2_5 / 100, probabilities.under_2_5 / 100]);
+  [probabilities.over_2_5, probabilities.under_2_5] = pTotal.map(v => Number((v * 100).toFixed(1)));
+  const pBtts = calibrate("btts", ["yes", "no"], [probabilities.btts_yes / 100, probabilities.btts_no / 100]);
+  [probabilities.btts_yes, probabilities.btts_no] = pBtts.map(v => Number((v * 100).toFixed(1)));
+  metrics.learning_from_failed_predictions = marketLearning;
+  metrics.probabilities_adjusted_by_current_season_results = true;
+  summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
+
   const { data: run, error: runError } = await db.from("analysis_runs").insert({
-    match_id: match.id, model_name: "Skorzeka Poisson-DC-Elo v1", analysis_type: "pre_match",
+    match_id: match.id, model_name: "SKORZE AI Season Poisson-DC v2 (70/30)", analysis_type: "pre_match",
     summary, probabilities, metrics, confidence, status: "completed"
   }).select("id,created_at").single();
   if (runError || !run) return json({ error: "Analiz kaydedilemedi: " + (runError?.message || "bilinmeyen hata") }, 500);
@@ -299,6 +333,7 @@ Deno.serve(async (req: Request) => {
 
   return json({
     analysis_id: run.id, created_at: run.created_at, match: { id: match.id, home: homeTeam.name, away: awayTeam.name },
-    probabilities, metrics, confidence, summary
+    probabilities, metrics, confidence, summary, season: seasonText,
+    notice: "Yalnızca başlamamış maç analiz edilir. Canlı maç analizi kapalıdır."
   });
 });
