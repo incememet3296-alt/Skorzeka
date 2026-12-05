@@ -51,6 +51,17 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 
 **Önemli sınırlar:** İddaa'nın herkese açık, resmî bir maç listesi API'si doğrulanmadı. Bu nedenle SKORZE AI iddaa bülteninin tamamını aldığını iddia etmez. Ücretsiz kaynaklarda bütün ligler için gerçek xG, sakatlık listesi ve doğrulanmış ilk 11 kapsamı yoktur. Eksik veriler sıfırla doldurulmaz ve tahmin motoruna sahte bilgi olarak eklenmez.
 
+
+### Oyuncu veri katmanı (ilk entegrasyon)
+
+- **Fantasy Premier League public API:** Sunucu tarafındaki `skorzeka-player-sync` Edge Function, anahtarsız FPL bootstrap kaynağından Premier League oyuncularının sezon toplamlarını (dakika, ilk 11, gol, asist, xG, xA, şut, kilit pas, temiz sayfa, kart) ve uygunluk/sakatlık durumunu alır.
+- Oyuncu profilleri `players`, sezon toplamları `player_season_stats`, maç bazlı gelecekteki kayıtlar `player_match_stats`, kaynak sağlığı `player_source_status` tablolarında tutulur.
+- Fonksiyon yalnızca yönetici oturumu veya doğrulanmış mevcut cron sırrıyla çalışır. Sağlayıcı anahtarı gerekmez; istek sunucudan yapılır.
+- İlk sürüm yalnızca İngiltere Premier League kapsamındadır. FPL verisi diğer liglerin oyuncularına genellenmez. Takım eşleştirmesi bulunamazsa oyuncu kaydı korunur ancak `team_id` boş kalır.
+- Senkronizasyon fonksiyonu yayımlandı; henüz zamanlanmış otomatik çalıştırma ve ilk başarılı veri çekimi doğrulanmadı. Yönetici/cron çağrısı ve gerçek veri sayımları doğrulanmadan bu özellik canlı veri topluyor kabul edilmemelidir.
+- Oyuncu verileri şimdilik veri katmanına alınır; maç olasılıklarına otomatik ağırlık verilmez. Etki, yeterli tarihsel örnek ve kronolojik geriye dönük testle kalibre edilmeden mevcut Poisson + Dixon–Coles motoruna eklenmeyecektir.
+- FPL kaynağının ücretsiz erişimi ticari kullanım iznini tek başına kanıtlamaz; gelir getirici kullanımdan önce ilgili kullanım koşulları kontrol edilmelidir.
+
 ## Analiz motoru
 
 - **Poisson:** Gol sayısı ve skor olasılık dağılımı.
