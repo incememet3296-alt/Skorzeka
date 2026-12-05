@@ -263,16 +263,65 @@ Deno.serve(async (req: Request) => {
   const halftimeReliability = halftimeSamples / (halftimeSamples + 12);
   const firstHalfGoalShare = Math.max(0.30, Math.min(0.60, 0.45 * (1 - halftimeReliability) + empiricalFirstHalfShare * halftimeReliability));
   let homeAvailability: any[] = [], awayAvailability: any[] = [];
+  let homePlayerImpact: any = { supported: false, lambda_multiplier: 1, players_in_sample: 0, unavailable_players: 0, lost_attack_share: 0 };
+  let awayPlayerImpact: any = { supported: false, lambda_multiplier: 1, players_in_sample: 0, unavailable_players: 0, lost_attack_share: 0 };
   const availabilitySupported = String(leagueInfo?.name || "").toLowerCase().includes("premier");
   if (availabilitySupported) {
     const { data: availabilityRows, error: availabilityError } = await db.from("player_availability")
-      .select("player_name,team_id,team_name,availability_status,chance_of_playing,news,source_updated_at,synced_at")
+      .select("external_id,player_name,team_id,team_name,availability_status,chance_of_playing,news,source_updated_at,synced_at")
       .in("team_id", [match.home_team_id, match.away_team_id])
       .neq("availability_status", "available")
       .order("availability_status", { ascending: true });
     if (availabilityError) return json({ error: "Oyuncu uygunluk verileri alınamadı: " + availabilityError.message }, 500);
     homeAvailability = (availabilityRows || []).filter((row: any) => row.team_id === match.home_team_id);
     awayAvailability = (availabilityRows || []).filter((row: any) => row.team_id === match.away_team_id);
+
+    // FPL season data is used only for Premier League fixtures. Absence impact is
+    // deliberately capped and requires measured player xG/xA plus current status.
+    const { data: playerRows, error: playerError } = await db.from("players")
+      .select("id,external_id,team_id,availability_status,full_name,web_name,position,raw_payload")
+      .eq("provider", "fpl")
+      .in("team_id", [match.home_team_id, match.away_team_id]);
+    if (playerError) return json({ error: "Oyuncu profilleri alınamadı: " + playerError.message }, 500);
+    const playerIds = (playerRows || []).map((p: any) => p.id);
+    if (playerIds.length) {
+      const { data: playerStats, error: playerStatsError } = await db.from("player_season_stats")
+        .select("player_id,minutes,starts,expected_goals,expected_assists,goals,assists")
+        .eq("provider", "fpl").in("player_id", playerIds);
+      if (playerStatsError) return json({ error: "Oyuncu sezon istatistikleri alınamadı: " + playerStatsError.message }, 500);
+      const statsByPlayer = new Map((playerStats || []).map((s: any) => [s.player_id, s]));
+      const computeImpact = (teamId: string) => {
+        const rows = (playerRows || []).filter((p: any) => p.team_id === teamId);
+        let totalContribution = 0, lostContribution = 0, unavailableCount = 0, contributors = 0;
+        for (const player of rows) {
+          const stats: any = statsByPlayer.get(player.id);
+          if (!stats || Number(stats.minutes || 0) < 180) continue;
+          const xg = Number(stats.expected_goals || 0);
+          const xa = Number(stats.expected_assists || 0);
+          const contribution = Math.max(0, xg + 0.6 * xa);
+          if (!Number.isFinite(contribution) || contribution <= 0) continue;
+          totalContribution += contribution;
+          contributors++;
+          const status = String(player.availability_status || "available");
+          let absentFraction = 0;
+          if (status === "injured" || status === "suspended" || status === "unavailable" || status === "not_available") absentFraction = 1;
+          else if (status === "doubtful") {
+            const chance = player.raw_payload?.chance_of_playing_next_round ?? player.raw_payload?.chance_of_playing_this_round;
+            absentFraction = chance === null || chance === undefined ? 0.5 : 1 - clamp(Number(chance) / 100, 0, 1);
+          }
+          if (absentFraction > 0) { lostContribution += contribution * absentFraction; unavailableCount++; }
+        }
+        const lostShare = totalContribution > 0 ? clamp(lostContribution / totalContribution, 0, 0.20) : 0;
+        return {
+          supported: contributors > 0, players_in_sample: rows.length, key_contributors: contributors,
+          unavailable_players: unavailableCount, lost_attack_share: Number(lostShare.toFixed(3)),
+          lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),
+          note: "Yalnızca Premier League oyuncularının güncel sezon xG/xA katkısı ve mevcut sakatlık/ceza durumu kullanılır. İlk 11 kesinliği yoktur; etki en fazla %6 ile sınırlandırılır."
+        };
+      };
+      homePlayerImpact = computeImpact(match.home_team_id);
+      awayPlayerImpact = computeImpact(match.away_team_id);
+    }
   }
   const useHomeVenue = homeVenueHistory.length >= 3;
   const useAwayVenue = awayVenueHistory.length >= 3;
@@ -309,9 +358,11 @@ Deno.serve(async (req: Request) => {
   const awaySeasonForm = seasonForm(awayHistory, match.away_team_id);
   const homeFormFactor = clamp(homeSeasonForm.attack_ratio * awaySeasonForm.defensive_vulnerability, 0.65, 1.45);
   const awayFormFactor = clamp(awaySeasonForm.attack_ratio * homeSeasonForm.defensive_vulnerability, 0.65, 1.45);
-  const lambdaHome = clamp(teamStrength.lambdaHome * Math.exp(homeSeasonForm.blend_weight * Math.log(homeFormFactor)), 0.15, 4.5);
-  const lambdaAway = clamp(teamStrength.lambdaAway * Math.exp(awaySeasonForm.blend_weight * Math.log(awayFormFactor)), 0.15, 4.5);
-  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v5";
+  const baseLambdaHome = clamp(teamStrength.lambdaHome * Math.exp(homeSeasonForm.blend_weight * Math.log(homeFormFactor)), 0.15, 4.5);
+  const baseLambdaAway = clamp(teamStrength.lambdaAway * Math.exp(awaySeasonForm.blend_weight * Math.log(awayFormFactor)), 0.15, 4.5);
+  const lambdaHome = clamp(baseLambdaHome * Number(homePlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
+  const lambdaAway = clamp(baseLambdaAway * Number(awayPlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
+  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v6 Player Impact";
   const teamModelWeight = 1;
   const runtimeConfig = { status: "time_decayed_attack_defence", validation_samples: 0, validation_brier: null, baseline_validation_brier: null };
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
@@ -429,7 +480,13 @@ Deno.serve(async (req: Request) => {
       supported: availabilitySupported,
       source: availabilitySupported ? "Fantasy Premier League public API" : null,
       home: homeAvailability, away: awayAvailability,
-      note: availabilitySupported ? "Premier League oyuncu durumları; sakat, şüpheli, cezalı ve uygun olmayan oyuncular. Bu veri henüz gol olasılığına ağırlık olarak eklenmez." : "Bu lig için ücretsiz, güvenilir ve güncel oyuncu eksik kaynağı bağlı değil."
+      note: availabilitySupported ? "Premier League oyuncu durumları; sakat, şüpheli, cezalı ve uygun olmayan oyuncular." : "Bu lig için ücretsiz, güvenilir ve güncel oyuncu eksik kaynağı bağlı değil."
+    },
+    player_performance: {
+      supported: Boolean(homePlayerImpact.supported || awayPlayerImpact.supported),
+      source: availabilitySupported ? "Fantasy Premier League public API" : null,
+      home: homePlayerImpact, away: awayPlayerImpact,
+      note: "Oyuncu katkısı yalnızca veri bulunan Premier League maçlarında ve sınırlı etkiyle kullanılır. İlk 11 doğrulanmadığından oyuncu etkisi temkinli tutulur; diğer liglerde ağırlık uygulanmaz."
     },
     season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, previous_seasons_role: "stabilizing_prior_only", historical_window_years: 3 },
     top_scores: scores.slice(0, 5),
@@ -438,7 +495,7 @@ Deno.serve(async (req: Request) => {
     data_coverage_details: dataCoverageDetails,
     first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, note: "İlk yarı gol oranı, iki takımın kayıtlı geçmiş maçlarındaki devre skorlarından tahmin edilir; yeterli veri yoksa %45 nötr öncül kullanılır." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
-    model_note: "Current-Season Adaptive Dixon–Coles v5: önceki sezonlar yalnızca başlangıç gücü/prior sağlar; mevcut sezonun son 10 maçı ve özellikle son 3 maçı, takımın güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
+    model_note: "Current-Season Adaptive Dixon–Coles v6 Player Impact: Premier League için mevcut sezon oyuncu xG/xA katkısı ve sakatlık/ceza bilgisi sınırlı etkiyle eklenir; mevcut sezonun son 10 maçı ve özellikle son 3 maçı, takımın güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
   // All displayed markets are derived from the same coherent score distribution.
   // We retain historical miss diagnostics, but do not independently recalibrate markets
