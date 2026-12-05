@@ -75,6 +75,7 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 - **Sezon sınırı:** Analiz, hata kalibrasyonu ve geriye dönük test yalnızca aktif ligin mevcut sezon verisini kullanır. Eski sezon kayıtları veritabanından silinmez ancak model sorgularına dahil edilmez.
 - **Hata öğrenimi:** Tamamlanan maçların tahminleri gerçek skorla değerlendirilir. Kalibrasyon yalnızca aynı model sürümü ve pazar/seçim için en az 100 sonuçlanmış tahmin biriktiğinde, sınırlı 0,85–1,15 çarpanıyla uygulanır. Yeni v7 modeli bu değerlendirme listesine dahildir; eski model sonuçları v7 kalibrasyonuna karıştırılmaz.
 - **Model değerlendirmesi:** Gerçek tahmin arşivi ve ayrı kronolojik geriye dönük test üzerinden doğruluk, Brier, Log Loss ve kalibrasyon ölçülür.
+- **v7 doğrulaması:** Aynı ligde yalnızca maç başlangıcından önceki üç yıllık sonuçları kullanan, son 200 maçta %70 eğitim / %30 kronolojik test ayrımıyla v7 gol/sonuç dağılımı lig baz çizgisine karşı Brier ve Log Loss ile ölçülür. Oyuncu tanısal verisi olasılıklara dahil değildir.
 
 Bu olasılıklar istatistiksel tahmindir; kesin sonuç veya kazanç garantisi değildir. Model kalitesi yeterli örneklem oluşmadan yüksek gösterilmez.
 
