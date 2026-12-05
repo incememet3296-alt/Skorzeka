@@ -35,6 +35,17 @@ OpenLigaDB verisi topluluk tarafından güncellenir; eksik veya gecikmeli sonuç
 - **OpenFootball football.json (CC0-1.0):** İçe aktarma işlevi artık yalnızca her aktif ligin veritabanında tanımlı güncel sezonunu dikkate alır. Önceki sezon arşivleri yeni analiz ve model testlerinde kullanılmaz.
 - **Open-Matchday:** 2026/27 sezonunda 75 yarışma için fikstür, sonuç, gol dakikaları ve bazı liglerde şut, isabetli şut, korner, faul ve kart verileri sunar. Kaynak yalnızca bilgilendirme ve ticari olmayan kullanım içindir; kapsam her ligde aynı değildir. Ticari kullanıma geçilirse bu kaynağın kullanımı ayrıca lisans açısından yeniden değerlendirilmelidir.
 - **Fantasy Premier League public API:** Premier League oyuncularının sakat, şüpheli, cezalı ve uygunluk durumlarını ücretsiz sağlar. Bu kaynak yalnızca İngiltere Premier League kapsamındadır; diğer liglerde oyuncu eksikleri gösterilmez.
+
+### Oyuncu verisi ve maç bazlı form
+
+- `skorzeka-player-sync`, FPL'nin herkese açık bootstrap kaynağından Premier League oyuncu profillerini, sezon toplamlarını (dakika, ilk 11 sayısı, gol, asist, xG/xA, şut, kilit pas, kart) ve uygunluk durumunu alır. İlk doğrulamada 677 oyuncu profili ve 677 sezon istatistiği kaydedilmiştir.
+- `skorzeka-player-history-sync`, oyuncu başına maç geçmişini FPL `element-summary/{player_id}/` uç noktasından kademeli alır. Her saat 30 oyuncu işlenir; 677 oyunculuk tam döngü yaklaşık 23 saat sürer. Tekrarlanan kayıtlar sağlayıcı + maç + oyuncu anahtarıyla güncellenir.
+- Son doğrulamada 85 oyuncunun geçmişi için 1.190 maç satırı vardı; 835 satır SKORZE AI maçlarıyla eşleşmişti. Eşleşmeyen kayıtlar silinmez; dış FPL maç kimliği korunur ve iç `match_id` boş kalır. Bu sayılar saatlik senkronizasyonla artabilir.
+- FPL geçmiş uç noktası doğrulanmış ilk 11 alanı sağlamadığından `started` boş bırakılır; dakika sayısından ilk 11 tahmini yapılmaz. Son 5 oyuncu görünümü analiz raporunda açıklayıcı bağlam olarak gösterilir.
+- Oyuncu eksikliği/formundan hesaplanan olası gol beklentisi düzeltmesi şu an yalnızca tanısal olarak raporlanır; geçmiş ilk 11/uygunluk kayıtları ve kronolojik dış örneklem testi tamamlanana kadar 1-X-2 veya gol olasılıklarına uygulanmaz.
+- Oyuncu kapsamı şu an yalnızca Premier League'dir; tüm dünya ligleri için oyuncu geçmişi veya doğrulanmış kadro verisi varmış gibi gösterilmez.
+- Sezon verisi günlük 02:45 UTC'de, maç bazlı oyuncu geçmişi her saat 10 geçe yenilenir. Kaynak durumu `player_source_status` tablosunda izlenir.
+- FPL'nin herkese açık uç noktaları resmî/garantili bir ticari API sözleşmesi değildir. Gelir getirici kullanım öncesinde veri lisansı ve kullanım şartları ayrıca doğrulanmalıdır.
 - **OpenLigaDB:** Bundesliga, Premier League ve Şampiyonlar Ligi için anahtarsız topluluk fikstür kaynağıdır.
 
 ### OpenFoot Starter
