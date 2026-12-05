@@ -23,19 +23,7 @@ function weighted(rows: any[], teamId: string) {
   });
   return {gf:gf/Math.max(weightSum,0.0001),ga:ga/Math.max(weightSum,0.0001),n:rows.length};
 }
-function updateElo(ratings: Record<string,number>, m:any, homeAdvantage=55) {
-  const h=m.home_team_id,a=m.away_team_id;
-  if(ratings[h]===undefined) ratings[h]=1500;
-  if(ratings[a]===undefined) ratings[a]=1500;
-  const rh=ratings[h]+homeAdvantage,ra=ratings[a];
-  const expected=1/(1+Math.pow(10,(ra-rh)/400));
-  const hs=Number(m.home_score),as=Number(m.away_score);
-  const actual=hs>as?1:hs===as?0.5:0, margin=Math.abs(hs-as);
-  const marginFactor=margin>1?Math.log(margin+1)*(2.2/(Math.abs(rh-ra)*0.001+2.2)):1;
-  const change=20*marginFactor*(actual-expected);
-  ratings[h]+=change; ratings[a]-=change;
-}
-function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory:any[], elo:Record<string,number>, modelWeight=0.2, minHistory=2) {
+function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory:any[], modelWeight=0.7, minHistory=0) {
   if(homeHistory.length<minHistory||awayHistory.length<minHistory) return null;
   const baseline=leagueHistory.slice(-250).reverse();
   const leagueHome=baseline.length?avg(baseline.map(m=>Number(m.home_score))):1.45;
@@ -175,7 +163,7 @@ Deno.serve(async(req:Request)=>{
       const leagueRows=leagueHistory.get(m.league_id)||[];
       const kickoff=new Date(m.kickoff_at).getTime();
       if(kickoff>=from.getTime()&&kickoff<to.getTime()&&tested<limit){
-        const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,{},modelWeight,minHistory);
+        const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,modelWeight,minHistory);
         if(p){
           const actual1=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
           const one=addScore(null,[p.home,p.draw,p.away],actual1);
