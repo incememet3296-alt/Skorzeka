@@ -7,7 +7,7 @@ const cors = {
   "Content-Type": "application/json"
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
-const MODEL = "SKORZE AI Season Poisson-DC v3 (adaptive)";
+const MODEL_NAMES = ["SKORZE AI Season Poisson-DC v3 (adaptive)", "SKORZE AI Time-Weighted Dixon-Coles v4"];
 const chunks = <T,>(items: T[], size: number) => {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
@@ -200,25 +200,25 @@ Deno.serve(async (req: Request) => {
 
     const { data: settledRows, error: settledError } = await db.from("predictions")
       .select("market,selection,probability,result,analysis_runs!inner(model_name)")
-      .eq("analysis_runs.model_name", MODEL).in("result", ["won", "lost"]).limit(10000);
+      .in("analysis_runs.model_name", MODEL_NAMES).in("result", ["won", "lost"]).limit(10000);
     if (settledError) throw new Error("Model öğrenme verileri okunamadı: " + settledError.message);
     const groups = new Map<string, any[]>();
     for (const row of settledRows || []) {
-      const key = row.market + "|" + row.selection;
+      const key = row.analysis_runs?.model_name + "|" + row.market + "|" + row.selection;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(row);
     }
     const snapshotDate = new Date().toISOString().slice(0, 10);
     const snapshots = [];
     for (const [key, rows] of groups) {
-      const [market, selection] = key.split("|");
+      const [modelName, market, selection] = key.split("|");
       const sampleCount = rows.length;
       const averageProbability = rows.reduce((sum: number, row: any) => sum + Number(row.probability) / 100, 0) / sampleCount;
       const observedRate = rows.filter((row: any) => row.result === "won").length / sampleCount;
       const multiplier = sampleCount >= 100 && averageProbability > 0
         ? Math.max(0.85, Math.min(1.15, observedRate / averageProbability)) : 1;
       snapshots.push({
-        model_name: MODEL, snapshot_date: snapshotDate, market, selection,
+        model_name: modelName, snapshot_date: snapshotDate, market, selection,
         sample_count: sampleCount,
         average_probability: Number(averageProbability.toFixed(5)),
         observed_rate: Number(observedRate.toFixed(5)),
