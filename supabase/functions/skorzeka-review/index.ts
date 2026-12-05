@@ -7,7 +7,7 @@ const cors = {
   "Content-Type": "application/json"
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
-const MODEL = "SKORZE AI Season Poisson-DC v2 (70/30)";
+const MODEL = "SKORZE AI Season Poisson-DC v3 (adaptive)";
 const chunks = <T,>(items: T[], size: number) => {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
