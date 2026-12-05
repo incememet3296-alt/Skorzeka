@@ -254,8 +254,15 @@ Deno.serve(async (req: Request) => {
       .in("match_id", priorMatchIds).not("result", "is", null)
       .order("created_at", { ascending: false }).limit(3000);
     if (learningError) return json({ error: "Bu sezonun tahmin değerlendirmeleri alınamadı: " + learningError.message }, 500);
+    const latestRunByMarket = new Map<string, string | null>();
+    for (const row of prior || []) {
+      const key = [row.match_id, row.market].join("|");
+      if (!latestRunByMarket.has(key)) latestRunByMarket.set(key, row.analysis_run_id || null);
+    }
     const unique = new Map<string, any>();
     for (const row of prior || []) {
+      const groupKey = [row.match_id, row.market].join("|");
+      if (latestRunByMarket.get(groupKey) !== (row.analysis_run_id || null)) continue;
       const key = [row.match_id, row.market, row.selection].join("|");
       if (!unique.has(key)) unique.set(key, row);
     }
