@@ -107,10 +107,14 @@ export default function ModelPerformance({ isAdmin = false }) {
         const { data: currentRuns, error: runError } = matchIds.length
           ? await supabase.from("analysis_runs").select("id")
               .eq("model_name", "SKORZE AI Time-Weighted Dixon-Coles v4")
-              .in("match_id", matchIds).eq("status", "completed")
+              .in("match_id", matchIds).eq("status", "completed").order("created_at", { ascending: false })
           : { data: [], error: null };
         if (runError) throw runError;
-        const runIds = (currentRuns || []).map(run => run.id);
+        const seenMatches = new Set();
+        const runIds = [];
+        for (const run of currentRuns || []) {
+          if (!seenMatches.has(run.match_id)) { seenMatches.add(run.match_id); runIds.push(run.id); }
+        }
         const [predictionResult, failureResult, learningResult] = await Promise.all([
           runIds.length
             ? supabase.from("predictions").select("analysis_run_id,market,selection,probability,result,created_at")
