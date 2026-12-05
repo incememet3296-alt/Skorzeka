@@ -47,8 +47,8 @@ function fit(rows: any[], homeId: string, awayId: string, kickoff: string) {
   }
   const hi=index.get(homeId)!,ai=index.get(awayId)!;
   const rh=count[hi]/(count[hi]+8),ra=count[ai]/(count[ai]+8),rel=Math.sqrt(rh*ra);
-  const home=clamp(lh*Math.exp(rel*(attack[hi]*rh-defence[ai]*ra)),0.15,4.5);
-  const away=clamp(la*Math.exp(rel*(attack[ai]*ra-defence[hi]*rh)),0.15,4.5);
+  const home=clamp(lh*Math.exp(rel*(attack[hi]-defence[ai])),0.15,4.5);
+  const away=clamp(la*Math.exp(rel*(attack[ai]-defence[hi])),0.15,4.5);
   return {home,away,leagueHome:lh,leagueAway:la,history:rows.length};
 }
 function forecast(h: number, a: number) {
