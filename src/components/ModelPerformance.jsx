@@ -35,6 +35,7 @@ export default function ModelPerformance({ isAdmin = false }) {
   const [backtest, setBacktest] = useState(null);
   const [backtestLoading, setBacktestLoading] = useState(false);
   const [backtestError, setBacktestError] = useState("");
+  const [failures, setFailures] = useState([]);
 
   const runBacktest = async () => {
     setBacktestLoading(true); setBacktestError("");
@@ -49,17 +50,56 @@ export default function ModelPerformance({ isAdmin = false }) {
 
   useEffect(() => {
     let active = true;
-    supabase.from("predictions")
-      .select("analysis_run_id,market,selection,probability,result,created_at")
-      .not("result", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(5000)
-      .then(({ data, error: queryError }) => {
+    async function loadCurrentSeason() {
+      try {
+        const { data: leagues, error: leagueError } = await supabase
+          .from("leagues").select("id,season").eq("is_active", true);
+        if (leagueError) throw leagueError;
+        const seasonRanges = (leagues || []).map(league => {
+          const match = String(league.season || new Date().getUTCFullYear()).match(/(20\d{2})/);
+          const year = match ? Number(match[1]) : new Date().getUTCFullYear();
+          return { id: league.id, start: new Date(Date.UTC(year, 6, 1)).toISOString(), end: new Date(Date.UTC(year + 1, 6, 1)).toISOString() };
+        });
+        const matchResults = await Promise.all(seasonRanges.map(range =>
+          supabase.from("matches").select("id,league_id,kickoff_at")
+            .eq("league_id", range.id).eq("status", "finished")
+            .gte("kickoff_at", range.start).lt("kickoff_at", range.end).limit(1500)
+        ));
+        const matchIds = [];
+        for (const result of matchResults) {
+          if (result.error) throw result.error;
+          matchIds.push(...(result.data || []).map(match => match.id));
+        }
+        const earliestStart = seasonRanges.length ? seasonRanges.map(range => range.start).sort()[0] : new Date().toISOString();
+        const [predictionResult, failureResult] = await Promise.all([
+          matchIds.length
+            ? supabase.from("predictions").select("analysis_run_id,market,selection,probability,result,created_at")
+                .in("match_id", matchIds).not("result", "is", null)
+                .order("created_at", { ascending: false }).limit(5000)
+            : Promise.resolve({ data: [], error: null }),
+          supabase.from("prediction_failure_reports")
+            .select("prediction_id,league_id,home_team,away_team,kickoff_at,market,selection,probability,review_reason,review_details")
+            .gte("kickoff_at", earliestStart).lt("kickoff_at", new Date().toISOString())
+            .order("kickoff_at", { ascending: false }).limit(100)
+        ]);
+        if (predictionResult.error) throw predictionResult.error;
+        if (failureResult.error) throw failureResult.error;
+        const seasonStartByLeague = new Map(seasonRanges.map(range => [range.id, range]));
+        const currentFailures = (failureResult.data || []).filter(item => {
+          const range = seasonStartByLeague.get(item.league_id);
+          const time = new Date(item.kickoff_at).getTime();
+          return range && time >= new Date(range.start).getTime() && time < new Date(range.end).getTime();
+        });
         if (!active) return;
-        if (queryError) setError(queryError.message);
-        else setRows(data || []);
-      })
-      .finally(() => { if (active) setLoading(false); });
+        setRows(predictionResult.data || []);
+        setFailures(currentFailures);
+      } catch (e) {
+        if (active) setError(e.message || "Bu sezonun model verileri alınamadı.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadCurrentSeason();
     return () => { active = false; };
   }, []);
 
@@ -74,6 +114,7 @@ export default function ModelPerformance({ isAdmin = false }) {
   }, [rows]);
 
   const marketName = value => ({ "1x2": "Maç sonucu (1X2)", total_goals: "2,5 gol alt/üst", btts: "Karşılıklı gol" }[value] || value);
+  const reasonName = value => ({ match_result_miss: "Maç sonucu tahmin hatası", goal_total_miss: "Toplam gol tahmin hatası", btts_miss: "Karşılıklı gol tahmin hatası" }[value] || "Tahmin hatası");
   const fmt = value => value === null || value === undefined ? "—" : Number(value).toFixed(3);
   return <div className="model-performance">
     <div className="mp-heading"><div><span className="eyebrow">MODEL GOVERNANCE / 05</span><h1>Model <em>performansı.</em></h1><p>Tahminleri yalnızca gerçek maç sonuçları geldikten sonra değerlendirir. Bekleyen tahminler başarı oranına dahil edilmez.</p></div></div>
@@ -89,7 +130,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         <button className="btn-secondary" onClick={runBacktest} disabled={backtestLoading}><RefreshCw size={15} className={backtestLoading?"mp-spin":""}/>{backtestLoading?"Test ediliyor...":"Geriye dönük test"}</button>
       </div>
       {backtestError && <div className="mp-error"><AlertCircle size={15}/>{backtestError}</div>}
-      {backtest && <><div className="mp-backtest-meta">{backtest.tested_matches} maç test edildi · {backtest.skipped_insufficient_history} maç yetersiz geçmiş nedeniyle atlandı · {backtest.historical_matches_processed} geçmiş kayıt tarandı · takım başına en az {backtest.min_history} maç · %{Math.round(backtest.model_weight*100)} takım / %{100-Math.round(backtest.model_weight*100)} lig</div>
+      {backtest && <><div className="mp-backtest-meta">{backtest.tested_matches} bu sezon maçı test edildi · {backtest.current_season_matches_processed} bu sezon tamamlanmış maç işlendi · %{Math.round(backtest.model_weight*100)} takım / %{100-Math.round(backtest.model_weight*100)} lig · geçmiş sezonlar kullanılmadı</div>
         <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th><th>Lig baz Brier</th></tr></thead><tbody>
           {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
         </tbody></table></div>
@@ -109,6 +150,12 @@ export default function ModelPerformance({ isAdmin = false }) {
       <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Analiz türü</th><th>Örneklem</th><th>Brier</th><th>Log Loss</th></tr></thead><tbody>{metrics.byMarket.map(item => <tr key={item.market}><td>{marketName(item.market)}</td><td>{item.count}</td><td>{fmt(item.brier)}</td><td>{fmt(item.logLoss)}</td></tr>)}</tbody></table></div>
       {!loading && metrics.count === 0 && <div className="mp-empty"><ShieldCheck size={24}/><b>Henüz doğrulanmış tahmin yok</b><p>Skorzeka tahminleri kaydetmeye başladı. Maçlar tamamlanıp sonuçlar güncellendikçe bu bölüm otomatik dolacak.</p></div>}
       {metrics.count > 0 && <div className={`mp-note ${metrics.count < 100 ? "mp-note-warning" : ""}`}><CheckCircle2 size={15}/> {metrics.count < 100 ? "Örneklem henüz küçük. Bu sonuçlar ön değerlendirmedir; 100+ doğrulanmış grup oluşmadan model başarısı kesin kabul edilmemelidir." : "Yalnızca sonuçla eşleşmiş eksiksiz tahmin grupları hesaplandı."}</div>}
+    </section>
+    <section className="surface mp-surface">
+      <div className="mp-section-title"><div><span className="eyebrow">TAHMİN HATA RAPORU</span><h2>Başarısız tahminler ve nedenleri</h2><p>Yalnızca bu sezonun tamamlanan maçları gösterilir. Hatalar, yeterli örneklem oluştuğunda sonraki analizlerin olasılık kalibrasyonunda kullanılır.</p></div><span className="mp-sample">{failures.length} hata</span></div>
+      {failures.length ? <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Karşılaşma</th><th>Pazar / seçim</th><th>Olasılık</th><th>Gerçek skor</th><th>Hata nedeni</th></tr></thead><tbody>
+        {failures.map(item=><tr key={item.prediction_id}><td>{item.home_team} – {item.away_team}<small>{new Date(item.kickoff_at).toLocaleDateString("tr-TR")}</small></td><td>{marketName(item.market)} · {item.selection}</td><td>%{item.probability}</td><td>{item.review_details?.actual_score || "—"}</td><td>{item.review_details?.explanation || reasonName(item.review_reason)}</td></tr>)}
+      </tbody></table></div> : <div className="mp-empty"><ShieldCheck size={24}/><b>Bu sezon için hata raporu yok</b><p>Maçlar tamamlanıp sonuçlar senkronize edildikçe başarısız tahminler burada nedenleriyle listelenecek.</p></div>}
     </section>
     <div className="mp-principles"><div><Activity/><b>Kronolojik test</b><small>Gelecekteki sonuçlar geçmiş tahminlere karıştırılmaz.</small></div><div><Gauge/><b>Olasılık kalibrasyonu</b><small>%70 denilen olayların uzun vadede yaklaşık %70 gerçekleşmesi hedeflenir.</small></div><div><ShieldCheck/><b>Şeffaf örneklem</b><small>Örneklem sayısı artmadan yüksek başarı iddiası gösterilmez.</small></div></div>
   </div>;
