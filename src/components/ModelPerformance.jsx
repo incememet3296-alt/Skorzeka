@@ -42,10 +42,42 @@ export default function ModelPerformance({ isAdmin = false }) {
   const runBacktest = async () => {
     setBacktestLoading(true); setBacktestError("");
     try {
-      const { data, error } = await supabase.functions.invoke("skorzeka-backtest", { body: { limit: 250 } });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      setBacktest(data);
+      const offsets = [84, 89, 94, 99, 104, 109, 114, 119];
+      const batches = [];
+      for (const offset of offsets) {
+        const { data, error } = await supabase.functions.invoke("skorzeka-backtest-v4", {
+          body: { window_size: 120, batch_size: 5, offset }
+        });
+        if (error) throw error;
+        if (data?.error) throw new Error(data.error);
+        batches.push(data);
+      }
+      const combine = (group, market) => {
+        const values = batches.map(batch => batch[group]?.[market]).filter(item => item?.samples);
+        const samples = values.reduce((sum, item) => sum + item.samples, 0);
+        if (!samples) return null;
+        return {
+          samples,
+          accuracy: values.reduce((sum, item) => sum + item.accuracy * item.samples, 0) / samples,
+          brier: values.reduce((sum, item) => sum + item.brier * item.samples, 0) / samples,
+          log_loss: values.reduce((sum, item) => sum + item.log_loss * item.samples, 0) / samples
+        };
+      };
+      setBacktest({
+        training_matches: 84, validation_matches: 36, selected_team_weight: 1,
+        selection_status: "time_decayed_attack_defence",
+        markets: {
+          one_x_two: combine("v4", "one_x_two"),
+          over_under_2_5: combine("v4", "over_under_2_5"),
+          both_teams_to_score: combine("v4", "both_teams_to_score")
+        },
+        league_baseline: {
+          one_x_two: combine("league_baseline", "one_x_two"),
+          over_under_2_5: combine("league_baseline", "over_under_2_5"),
+          both_teams_to_score: combine("league_baseline", "both_teams_to_score")
+        },
+        note: "120 maçlık kronolojik pencerenin son 36 maçı, her maçtan önceki aynı lig geçmişiyle ayrı ayrı test edildi. Sonuçlar küçük örneklemli ön kontroldür; 100+ doğrulama maçı oluşmadan kesin model başarısı sayılmaz."
+      });
     } catch (e) { setBacktestError(e.message || "Geriye dönük test çalıştırılamadı."); }
     finally { setBacktestLoading(false); }
   };
@@ -75,7 +107,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         const earliestStart = seasonRanges.length ? seasonRanges.map(range => range.start).sort()[0] : new Date().toISOString();
         const { data: currentRuns, error: runError } = matchIds.length
           ? await supabase.from("analysis_runs").select("id")
-              .eq("model_name", "SKORZE AI Season Poisson-DC v3 (adaptive)")
+              .eq("model_name", "SKORZE AI Time-Weighted Dixon-Coles v4")
               .in("match_id", matchIds).eq("status", "completed")
           : { data: [], error: null };
         if (runError) throw runError;
@@ -88,10 +120,11 @@ export default function ModelPerformance({ isAdmin = false }) {
             : Promise.resolve({ data: [], error: null }),
           supabase.from("prediction_failure_reports")
             .select("prediction_id,league_id,home_team,away_team,kickoff_at,market,selection,probability,review_reason,review_details,model_name")
+            .eq("model_name", "SKORZE AI Time-Weighted Dixon-Coles v4")
             .gte("kickoff_at", earliestStart).lt("kickoff_at", new Date().toISOString())
             .order("kickoff_at", { ascending: false }).limit(100),
           isAdmin
-            ? supabase.from("model_learning_snapshots").select("*").order("evaluated_at", { ascending: false }).limit(20)
+            ? supabase.from("model_learning_snapshots").select("*").eq("model_name", "SKORZE AI Time-Weighted Dixon-Coles v4").order("evaluated_at", { ascending: false }).limit(20)
             : Promise.resolve({ data: [], error: null }),
           isAdmin
             ? supabase.from("model_runtime_config").select("*").eq("model_name", "SKORZE AI Season Poisson-DC v3 (adaptive)").maybeSingle()
@@ -145,18 +178,18 @@ export default function ModelPerformance({ isAdmin = false }) {
       <article><span>Log Loss</span><b>{loading ? "…" : fmt(metrics.logLoss)}</b><small>Düşük değer daha iyi · doğru sonuca verilen olasılık</small><BarChart3/></article>
     </div>
     {isAdmin && <section className="surface mp-backtest">
-      <div className="mp-section-title"><div><span className="eyebrow">KRONOLOJİK MODEL TESTİ</span><h2>Bu sezon maçlarında yeniden dene</h2><p>Modeli yalnızca bu sezon tamamlanmış maçlara, her maç öncesinde bilinen verilerle uygular. Önceki sezonlar yüklenmez; test sonuçları mevcut tahmin arşivinden ayrı tutulur.</p></div>
+      <div className="mp-section-title"><div><span className="eyebrow">KRONOLOJİK MODEL TESTİ</span><h2>Son maçlarda v4 modelini test et</h2><p>Son 120 tamamlanmış karşılaşmanın kronolojik son %30 bölümünü, her maç öncesindeki üç yıla kadar aynı lig geçmişiyle test eder. Test sonuçları mevcut tahmin arşivinden ayrı tutulur.</p></div>
         <button className="btn-secondary" onClick={runBacktest} disabled={backtestLoading}><RefreshCw size={15} className={backtestLoading?"mp-spin":""}/>{backtestLoading?"Test ediliyor...":"Geriye dönük test"}</button>
       </div>
       {backtestError && <div className="mp-error"><AlertCircle size={15}/>{backtestError}</div>}
-      {backtest && <><div className="mp-backtest-meta">{backtest.training_matches} eğitim maçı · {backtest.validation_matches} ayrı doğrulama maçı · seçilen takım ağırlığı %{Math.round(backtest.selected_team_weight*100)} · {backtest.selection_status === "baseline_guard" ? "Lig baz çizgisi koruması" : backtest.selection_status === "candidate_selected" ? "Doğrulanan takım ağırlığı" : "Yetersiz doğrulama verisi"} · geçmiş sezonlar kullanılmadı</div>
+      {backtest && <><div className="mp-backtest-meta">{backtest.training_matches} eğitim maçı · {backtest.validation_matches} ayrı doğrulama maçı · seçilen takım ağırlığı %{Math.round(backtest.selected_team_weight*100)} · {backtest.selection_status === "time_decayed_attack_defence" ? "Zaman ağırlıklı hücum/savunma modeli" : "Model doğrulama durumu"} · geçmiş sezonlar kullanılmadı</div>
         <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th><th>Lig baz Brier</th></tr></thead><tbody>
           {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
         </tbody></table></div>
         <div className="mp-backtest-meta">Lig baz çizgisi, yalnızca aynı organizasyonun bu sezon tamamlanmış maçlarının ortalama gol dağılımını kullanır. Brier ve Log Loss değerleri düştükçe tahmin kalitesi artar.</div>
         {backtest.candidate_evaluations?.length > 0 && <div className="mp-reliability">
           <b>Otomatik ağırlık seçimi · sonraki dönem doğrulaması</b>
-          <small>İlk %70 eğitimde, sonraki %30 daha önce görülmemiş maçlarda test edilir. Takım ağırlığı yalnızca lig baz çizgisini en az 0,002 Brier puanı geçerse etkinleşir.</small>
+          <small>Her maç yalnızca başlama anından önceki aynı lig geçmişiyle değerlendirilir. Modelin hücum ve savunma puanları, lig ortalamasına göre daraltılır.</small>
           <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Takım ağırlığı</th><th>Eğitim</th><th>Doğrulama</th><th>Doğrulama Brier</th><th>Durum</th></tr></thead><tbody>
             {backtest.candidate_evaluations.map(item=><tr key={item.team_weight}><td>%{Math.round(item.team_weight*100)}</td><td>{item.training_samples}</td><td>{item.validation_samples}</td><td>{item.validation_brier?.toFixed(4) ?? "—"}</td><td>{item.team_weight === backtest.selected_team_weight ? "Seçildi" : "Aday"}</td></tr>)}
           </tbody></table></div>
@@ -179,7 +212,7 @@ export default function ModelPerformance({ isAdmin = false }) {
       {metrics.count > 0 && <div className={`mp-note ${metrics.count < 100 ? "mp-note-warning" : ""}`}><CheckCircle2 size={15}/> {metrics.count < 100 ? "Örneklem henüz küçük. Bu sonuçlar ön değerlendirmedir; 100+ doğrulanmış grup oluşmadan model başarısı kesin kabul edilmemelidir." : "Yalnızca sonuçla eşleşmiş eksiksiz tahmin grupları hesaplandı."}</div>}
     </section>
     {isAdmin && <section className="surface mp-surface">
-      <div className="mp-section-title"><div><span className="eyebrow">OTOMATİK MODEL ÖĞRENİMİ</span><h2>Olasılık kalibrasyonu</h2><p>Her pazar ve seçim için en az 100 sonuçlanmış tahmin olmadan model olasılıkları değiştirilmez. Güncel takım ağırlığı: %{Math.round(Number(runtimeConfig?.active_team_weight || 0)*100)}.</p></div><span className="mp-sample">{learning.length} kayıt</span></div>
+      <div className="mp-section-title"><div><span className="eyebrow">OTOMATİK MODEL ÖĞRENİMİ</span><h2>Olasılık kalibrasyonu</h2><p>Her pazar ve seçim için en az 100 sonuçlanmış tahmin olmadan model olasılıkları değiştirilmez. v4 modeli geçmiş maçlardan öğrenilen hücum ve savunma gücünü kullanır; eski model kalibrasyonları bu sürüme aktarılmaz.</p></div><span className="mp-sample">{learning.length} kayıt</span></div>
       {learning.length ? <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Pazar / seçim</th><th>Örneklem</th><th>Ort. olasılık</th><th>Gerçekleşme</th><th>Çarpan</th><th>Durum</th></tr></thead><tbody>
         {learning.map(item=><tr key={item.model_name+"-"+item.snapshot_date+"-"+item.market+"-"+item.selection}><td>{marketName(item.market)} · {item.selection}</td><td>{item.sample_count}</td><td>{item.average_probability == null ? "—" : "%"+(Number(item.average_probability)*100).toFixed(1)}</td><td>{item.observed_rate == null ? "—" : "%"+(Number(item.observed_rate)*100).toFixed(1)}</td><td>{Number(item.calibration_multiplier).toFixed(3)}</td><td>{item.status === "calibrated" ? "Kalibre" : "Veri toplanıyor"}</td></tr>)}
       </tbody></table></div> : <div className="mp-empty"><Gauge size={24}/><b>Öğrenme verisi toplanıyor</b><p>Yeni modelin maçları tamamlandıkça gerçek sonuçlar karşılaştırılacak. 100 örnekten önce olasılıklar sabit kalır.</p></div>}
