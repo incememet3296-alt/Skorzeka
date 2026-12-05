@@ -368,13 +368,28 @@ Deno.serve(async (req: Request) => {
       const computeImpact = (teamId: string) => {
         const rows = (playerRows || []).filter((p: any) => p.team_id === teamId);
         let totalContribution = 0, lostContribution = 0, unavailableCount = 0, contributors = 0;
+        let recentFormPlayers = 0, recentFormMultiplierSum = 0;
         for (const player of rows) {
           const stats: any = statsByPlayer.get(player.id);
           if (!stats || Number(stats.minutes || 0) < 180) continue;
           const xg = Number(stats.expected_goals || 0);
           const xa = Number(stats.expected_assists || 0);
-          const contribution = Math.max(0, xg + 0.6 * xa);
-          if (!Number.isFinite(contribution) || contribution <= 0) continue;
+          const seasonContribution = Math.max(0, xg + 0.6 * xa);
+          if (!Number.isFinite(seasonContribution) || seasonContribution <= 0) continue;
+          const recentRows = historyByPlayer.get(player.id) || [];
+          const validRecent = recentRows.filter((r: any) => r.stats?.expected_goals !== null && r.stats?.expected_goals !== undefined);
+          const recentMinutes = validRecent.reduce((sum: number, r: any) => sum + Number(r.minutes || 0), 0);
+          let formMultiplier = 1;
+          if (validRecent.length >= 2 && recentMinutes >= 90) {
+            const recentContribution = validRecent.reduce((sum: number, r: any) =>
+              sum + Number(r.stats?.expected_goals || 0) + 0.6 * Number(r.stats?.expected_assists || 0), 0);
+            const seasonRate = seasonContribution / Math.max(1, Number(stats.minutes || 0));
+            const recentRate = recentContribution / Math.max(1, recentMinutes);
+            formMultiplier = clamp(1 + 0.15 * (recentRate / Math.max(0.0001, seasonRate) - 1), 0.85, 1.15);
+            recentFormPlayers++;
+            recentFormMultiplierSum += formMultiplier;
+          }
+          const contribution = seasonContribution * formMultiplier;
           totalContribution += contribution;
           contributors++;
           const status = String(player.availability_status || "available");
@@ -390,8 +405,10 @@ Deno.serve(async (req: Request) => {
         return {
           supported: contributors > 0, players_in_sample: rows.length, key_contributors: contributors,
           unavailable_players: unavailableCount, lost_attack_share: Number(lostShare.toFixed(3)),
-          lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),
-          note: "Yalnızca Premier League oyuncularının güncel sezon xG/xA katkısı ve mevcut sakatlık/ceza durumu kullanılır. İlk 11 kesinliği yoktur; etki en fazla %6 ile sınırlandırılır."
+          recent_form_players: recentFormPlayers,
+          average_recent_form_multiplier: recentFormPlayers ? Number((recentFormMultiplierSum / recentFormPlayers).toFixed(3)) : 1,
+          candidate_lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),\n          lambda_multiplier: 1,\n          applied_to_probabilities: false,
+          note: "Premier League oyuncularının sezon xG/xA katkısı, son 5 maç formu ve sakatlık/ceza bilgisi aday etkiyi hesaplamak için raporlanır. Bu aday düzeltme henüz olasılıklara uygulanmaz; geçmiş ilk 11 ve uygunluk kayıtlarıyla doğrulanması gerekir."
         };
       };
       homePlayerImpact = computeImpact(match.home_team_id);
@@ -437,7 +454,7 @@ Deno.serve(async (req: Request) => {
   const baseLambdaAway = clamp(teamStrength.lambdaAway * Math.exp(awaySeasonForm.blend_weight * Math.log(awayFormFactor)), 0.15, 4.5);
   const lambdaHome = clamp(baseLambdaHome * Number(homePlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
   const lambdaAway = clamp(baseLambdaAway * Number(awayPlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
-  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v6 Player Impact";
+  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic";
   const teamModelWeight = 1;
   const runtimeConfig = { status: "time_decayed_attack_defence", validation_samples: 0, validation_brier: null, baseline_validation_brier: null };
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
@@ -509,7 +526,7 @@ Deno.serve(async (req: Request) => {
   probabilities.first_half_goal = Number(firstHalfGoalProbability.toFixed(1));
   probabilities.first_half_no_goal = Number((100 - firstHalfGoalProbability).toFixed(1));
 
-  // v4 calibration is isolated from all earlier model versions.
+  // v7 calibration is isolated from all earlier model versions.
   const { data: calibrationRows, error: calibrationError } = await db.from("model_learning_snapshots")
     .select("market,selection,calibration_multiplier,sample_count,snapshot_date")
     .eq("model_name", modelName).gte("sample_count", 100).order("snapshot_date", { ascending: false });
@@ -538,7 +555,7 @@ Deno.serve(async (req: Request) => {
     minimum_samples_per_selection: 100,
     available_selection_samples: (calibrationRows || []).map((row: any) => ({ market: row.market, selection: row.selection, sample_count: Number(row.sample_count) })),
     lookup_error: calibrationError?.message || null,
-    note: calibratedMarkets.length ? "Yalnızca v4 modelinin kendi sonuçlanmış tahminleriyle kalibre edildi." : "v4 için yeterli örnek yok; eski model kalibrasyonu kullanılmadı."
+    note: calibratedMarkets.length ? "Yalnızca v7 modelinin kendi sonuçlanmış tahminleriyle kalibre edildi." : "v7 için yeterli örnek yok; eski model kalibrasyonu kullanılmadı."
   };
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
@@ -563,7 +580,7 @@ Deno.serve(async (req: Request) => {
       home: homePlayerImpact, away: awayPlayerImpact,
       recent_form: { home: homePlayerRecentForm, away: awayPlayerRecentForm },
       history_sync: playerHistorySync,
-      note: "Sezon xG/xA ve uygunluk bilgisi Premier League gol beklentisine en fazla %6 sınırlı etki yapar. Son 5 oyuncu görünümü yalnızca açıklayıcı bağlamdır; yeterli örnek ve kronolojik geriye dönük test tamamlanmadan olasılıklara eklenmez. Diğer liglerde oyuncu etkisi uygulanmaz."
+      note: "Oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporda gösterilir. Hesaplanan aday oyuncu düzeltmesi, geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar maç olasılıklarına uygulanmaz. Diğer liglerde oyuncu verisi bağlı değildir."
     },
     season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, previous_seasons_role: "stabilizing_prior_only", historical_window_years: 3 },
     top_scores: scores.slice(0, 5),
@@ -572,7 +589,7 @@ Deno.serve(async (req: Request) => {
     data_coverage_details: dataCoverageDetails,
     first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, note: "İlk yarı gol oranı, iki takımın kayıtlı geçmiş maçlarındaki devre skorlarından tahmin edilir; yeterli veri yoksa %45 nötr öncül kullanılır." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
-    model_note: "Current-Season Adaptive Dixon–Coles v6 Player Impact: Premier League için güncel sezon oyuncu xG/xA katkısı ve uygunluk bilgisi sınırlı etkiyle eklenir. Son 5 oyuncu görünümü raporda gösterilir ancak doğrulama tamamlanana kadar gol olasılıklarına ağırlık verilmez. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
+    model_note: "Current-Season Adaptive Dixon–Coles v7 Player Context Diagnostic: Premier League oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporlanır; aday oyuncu etkisi hesaplanır ancak geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar gol olasılıklarına uygulanmaz. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
   // All displayed markets are derived from the same coherent score distribution.
   // We retain historical miss diagnostics, but do not independently recalibrate markets
