@@ -34,10 +34,7 @@ Deno.serve(async(req:Request)=>{
   if(isAdmin!==true)return json({error:"Bu işlem yalnızca yöneticilere açıktır."},403);
  }
  let body:any={};try{body=await req.json();}catch{}
- const seasonStart=Number(body.season_start||2025);
- if(!Number.isInteger(seasonStart)||seasonStart<2010||seasonStart>2026)return json({error:"Sezon başlangıç yılı geçersiz."},400);
- const season=String(seasonStart)+"-"+String((seasonStart+1)%100).padStart(2,"0");
- const {data:leagues,error:leagueError}=await db.from("leagues").select("id,name,country").eq("is_active",true);
+ const {data:leagues,error:leagueError}=await db.from("leagues").select("id,name,country,season").eq("is_active",true);
  if(leagueError)return json({error:"Ligler alınamadı: "+leagueError.message},500);
  const leagueByName=new Map((leagues||[]).map((l:any)=>[norm(l.name),l]));
  const {data:existingTeams,error:teamsError}=await db.from("teams").select("id,name");
@@ -48,6 +45,10 @@ Deno.serve(async(req:Request)=>{
  const teamRows=new Map<string,any>(),pending:any[]=[],diagnostics:any[]=[],errors:string[]=[];
  for(const source of sources){
   const league:any=leagueByName.get(norm(source.name));if(!league?.id)continue;
+  const seasonText=String(league.season||new Date().getUTCFullYear());
+  const seasonMatch=seasonText.match(/(20\\d{2})/);
+  const seasonStart=seasonMatch?Number(seasonMatch[1]):new Date().getUTCFullYear();
+  const season=String(seasonStart)+"-"+String((seasonStart+1)%100).padStart(2,"0");
   const file=season+"/"+source.code+".json";
   const response=await fetch("https://raw.githubusercontent.com/openfootball/football.json/master/"+file,{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(20000)});
   if(response.status===404){diagnostics.push({league:source.name,season,source_matches:0,imported:0,skipped:0,note:"Bu sezon için kaynak arşiv dosyası bulunmuyor; isteğe bağlı lig atlandı."});continue;}
