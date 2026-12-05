@@ -265,6 +265,9 @@ Deno.serve(async (req: Request) => {
   let homeAvailability: any[] = [], awayAvailability: any[] = [];
   let homePlayerImpact: any = { supported: false, lambda_multiplier: 1, players_in_sample: 0, unavailable_players: 0, lost_attack_share: 0 };
   let awayPlayerImpact: any = { supported: false, lambda_multiplier: 1, players_in_sample: 0, unavailable_players: 0, lost_attack_share: 0 };
+  let homePlayerRecentForm: any = { supported: false, players_with_history: 0, team_players: 0, appearances: 0, goals: 0, assists: 0, expected_goals: null, expected_assists: null, top_contributors: [] };
+  let awayPlayerRecentForm: any = { supported: false, players_with_history: 0, team_players: 0, appearances: 0, goals: 0, assists: 0, expected_goals: null, expected_assists: null, top_contributors: [] };
+  let playerHistorySync: any = { status: "not_started", processed_players: 0, total_players: 0, next_offset: 0, last_success_at: null };
   const availabilitySupported = String(leagueInfo?.name || "").toLowerCase().includes("premier");
   if (availabilitySupported) {
     const { data: availabilityRows, error: availabilityError } = await db.from("player_availability")
@@ -290,16 +293,103 @@ Deno.serve(async (req: Request) => {
         .eq("provider", "fpl").in("player_id", playerIds);
       if (playerStatsError) return json({ error: "Oyuncu sezon istatistikleri alınamadı: " + playerStatsError.message }, 500);
       const statsByPlayer = new Map((playerStats || []).map((s: any) => [s.player_id, s]));
+
+      // Recent player match history is descriptive context only until an audited
+      // chronological backtest validates its incremental value.
+      const recentFrom = new Date(new Date(match.kickoff_at).getTime() - 180 * 86400000).toISOString();
+      const { data: playerMatchRows, error: playerMatchError } = await db.from("player_match_stats")
+        .select("player_id,played_at,minutes,goals,assists,stats")
+        .in("player_id", playerIds)
+        .gte("played_at", recentFrom)
+        .lt("played_at", match.kickoff_at)
+        .gt("minutes", 0)
+        .order("played_at", { ascending: false })
+        .limit(1200);
+      if (playerMatchError) return json({ error: "Oyuncu maç geçmişi alınamadı: " + playerMatchError.message }, 500);
+      const historyByPlayer = new Map<string, any[]>();
+      for (const row of playerMatchRows || []) {
+        if (!historyByPlayer.has(row.player_id)) historyByPlayer.set(row.player_id, []);
+        const list = historyByPlayer.get(row.player_id)!;
+        if (list.length < 5) list.push(row);
+      }
+      const sumKnown = (values: any[]) => {
+        const valid = values.map(v => v === null || v === undefined || v === "" ? null : Number(v)).filter((v: any) => v !== null && Number.isFinite(v));
+        return valid.length ? Number(valid.reduce((a: number, b: number) => a + b, 0).toFixed(2)) : null;
+      };
+      const summarizePlayerRecentForm = (teamId: string) => {
+        const teamPlayers = (playerRows || []).filter((p: any) => p.team_id === teamId);
+        const summaries = teamPlayers.map((player: any) => {
+          const rows = historyByPlayer.get(player.id) || [];
+          const xg = sumKnown(rows.map((r: any) => r.stats?.expected_goals));
+          const xa = sumKnown(rows.map((r: any) => r.stats?.expected_assists));
+          return {
+            name: player.web_name || player.full_name || "Oyuncu",
+            appearances: rows.length,
+            minutes: rows.reduce((s: number, r: any) => s + Number(r.minutes || 0), 0),
+            goals: rows.reduce((s: number, r: any) => s + Number(r.goals || 0), 0),
+            assists: rows.reduce((s: number, r: any) => s + Number(r.assists || 0), 0),
+            expected_goals: xg,
+            expected_assists: xa,
+            score: (xg ?? 0) + 0.6 * (xa ?? 0),
+          };
+        }).filter((p: any) => p.appearances > 0);
+        const appearanceCount = summaries.reduce((s: number, p: any) => s + p.appearances, 0);
+        return {
+          supported: summaries.length > 0,
+          players_with_history: summaries.length,
+          team_players: teamPlayers.length,
+          appearances: appearanceCount,
+          minutes: summaries.reduce((s: number, p: any) => s + p.minutes, 0),
+          goals: summaries.reduce((s: number, p: any) => s + p.goals, 0),
+          assists: summaries.reduce((s: number, p: any) => s + p.assists, 0),
+          expected_goals: sumKnown(summaries.map((p: any) => p.expected_goals)),
+          expected_assists: sumKnown(summaries.map((p: any) => p.expected_assists)),
+          top_contributors: summaries.sort((a: any, b: any) => b.score - a.score).slice(0, 6).map(({ score, ...p }: any) => p),
+          window: "Her oyuncunun maç başına son 5 görünümü; yalnızca başlama saatinden önceki 180 gün.",
+          note: "Kapsam, geçmişi alınmış oyuncularla sınırlıdır; ilk 11 tahmini değildir ve henüz gol olasılıklarına ağırlık verilmez.",
+        };
+      };
+      homePlayerRecentForm = summarizePlayerRecentForm(match.home_team_id);
+      awayPlayerRecentForm = summarizePlayerRecentForm(match.away_team_id);
+
+      const { data: historyStatus } = await db.from("player_source_status")
+        .select("status,coverage,last_success_at,last_error")
+        .eq("source", "fantasy_premier_league_history").maybeSingle();
+      playerHistorySync = {
+        status: historyStatus?.status || "not_started",
+        processed_players: Number(historyStatus?.coverage?.processed_players || 0),
+        total_players: Number(historyStatus?.coverage?.total_players || 0),
+        next_offset: Number(historyStatus?.coverage?.next_offset || 0),
+        cycle_complete: historyStatus?.coverage?.cycle_complete === true,
+        last_success_at: historyStatus?.last_success_at || null,
+        last_error: historyStatus?.last_error || null,
+      };
+
       const computeImpact = (teamId: string) => {
         const rows = (playerRows || []).filter((p: any) => p.team_id === teamId);
         let totalContribution = 0, lostContribution = 0, unavailableCount = 0, contributors = 0;
+        let recentFormPlayers = 0, recentFormMultiplierSum = 0;
         for (const player of rows) {
           const stats: any = statsByPlayer.get(player.id);
           if (!stats || Number(stats.minutes || 0) < 180) continue;
           const xg = Number(stats.expected_goals || 0);
           const xa = Number(stats.expected_assists || 0);
-          const contribution = Math.max(0, xg + 0.6 * xa);
-          if (!Number.isFinite(contribution) || contribution <= 0) continue;
+          const seasonContribution = Math.max(0, xg + 0.6 * xa);
+          if (!Number.isFinite(seasonContribution) || seasonContribution <= 0) continue;
+          const recentRows = historyByPlayer.get(player.id) || [];
+          const validRecent = recentRows.filter((r: any) => r.stats?.expected_goals !== null && r.stats?.expected_goals !== undefined);
+          const recentMinutes = validRecent.reduce((sum: number, r: any) => sum + Number(r.minutes || 0), 0);
+          let formMultiplier = 1;
+          if (validRecent.length >= 2 && recentMinutes >= 90) {
+            const recentContribution = validRecent.reduce((sum: number, r: any) =>
+              sum + Number(r.stats?.expected_goals || 0) + 0.6 * Number(r.stats?.expected_assists || 0), 0);
+            const seasonRate = seasonContribution / Math.max(1, Number(stats.minutes || 0));
+            const recentRate = recentContribution / Math.max(1, recentMinutes);
+            formMultiplier = clamp(1 + 0.15 * (recentRate / Math.max(0.0001, seasonRate) - 1), 0.85, 1.15);
+            recentFormPlayers++;
+            recentFormMultiplierSum += formMultiplier;
+          }
+          const contribution = seasonContribution * formMultiplier;
           totalContribution += contribution;
           contributors++;
           const status = String(player.availability_status || "available");
@@ -315,8 +405,10 @@ Deno.serve(async (req: Request) => {
         return {
           supported: contributors > 0, players_in_sample: rows.length, key_contributors: contributors,
           unavailable_players: unavailableCount, lost_attack_share: Number(lostShare.toFixed(3)),
+          recent_form_players: recentFormPlayers,
+          average_recent_form_multiplier: recentFormPlayers ? Number((recentFormMultiplierSum / recentFormPlayers).toFixed(3)) : 1,
           lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),
-          note: "Yalnızca Premier League oyuncularının güncel sezon xG/xA katkısı ve mevcut sakatlık/ceza durumu kullanılır. İlk 11 kesinliği yoktur; etki en fazla %6 ile sınırlandırılır."
+          note: "Premier League oyuncularının sezon xG/xA katkısı, mevcutsa son 5 maç xG/xA formu ve sakatlık/ceza durumu kullanılır. İlk 11 kesinliği yoktur; etki en fazla %6 ile sınırlandırılır."
         };
       };
       homePlayerImpact = computeImpact(match.home_team_id);
@@ -486,7 +578,9 @@ Deno.serve(async (req: Request) => {
       supported: Boolean(homePlayerImpact.supported || awayPlayerImpact.supported),
       source: availabilitySupported ? "Fantasy Premier League public API" : null,
       home: homePlayerImpact, away: awayPlayerImpact,
-      note: "Oyuncu katkısı yalnızca veri bulunan Premier League maçlarında ve sınırlı etkiyle kullanılır. İlk 11 doğrulanmadığından oyuncu etkisi temkinli tutulur; diğer liglerde ağırlık uygulanmaz."
+      recent_form: { home: homePlayerRecentForm, away: awayPlayerRecentForm },
+      history_sync: playerHistorySync,
+      note: "Sezon xG/xA ve uygunluk bilgisi Premier League gol beklentisine en fazla %6 sınırlı etki yapar. Son 5 oyuncu görünümü yalnızca açıklayıcı bağlamdır; yeterli örnek ve kronolojik geriye dönük test tamamlanmadan olasılıklara eklenmez. Diğer liglerde oyuncu etkisi uygulanmaz."
     },
     season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, previous_seasons_role: "stabilizing_prior_only", historical_window_years: 3 },
     top_scores: scores.slice(0, 5),
@@ -495,7 +589,7 @@ Deno.serve(async (req: Request) => {
     data_coverage_details: dataCoverageDetails,
     first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, note: "İlk yarı gol oranı, iki takımın kayıtlı geçmiş maçlarındaki devre skorlarından tahmin edilir; yeterli veri yoksa %45 nötr öncül kullanılır." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
-    model_note: "Current-Season Adaptive Dixon–Coles v6 Player Impact: Premier League için mevcut sezon oyuncu xG/xA katkısı ve sakatlık/ceza bilgisi sınırlı etkiyle eklenir; mevcut sezonun son 10 maçı ve özellikle son 3 maçı, takımın güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
+    model_note: "Current-Season Adaptive Dixon–Coles v6 Player Impact: Premier League için güncel sezon oyuncu xG/xA katkısı ve uygunluk bilgisi sınırlı etkiyle eklenir. Son 5 oyuncu görünümü raporda gösterilir ancak doğrulama tamamlanana kadar gol olasılıklarına ağırlık verilmez. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
   // All displayed markets are derived from the same coherent score distribution.
   // We retain historical miss diagnostics, but do not independently recalibrate markets
