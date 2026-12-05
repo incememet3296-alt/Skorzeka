@@ -111,7 +111,7 @@ Deno.serve(async(req:Request)=>{
   const now=new Date(),to=body.to?new Date(body.to):now,from=body.from?new Date(body.from):new Date(to.getTime()-120*86400000);
   const windowSize=Math.max(60,Math.min(250,Number(body.window_size)||200));
   const batchSize=Math.max(1,Math.min(100,Number(body.batch_size)||60));
-  const offset=Math.max(0,Number(body.offset)||0);
+  const requestedOffset=body.offset===undefined||body.offset===null?null:Math.max(0,Number(body.offset)||0);
   if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to)return json({error:"Geçersiz tarih aralığı."},400);
   const historyFrom=new Date(from.getTime()-1095*86400000).toISOString();
   const all:any[]=[];
@@ -124,10 +124,11 @@ Deno.serve(async(req:Request)=>{
   }
   const evaluationWindow=all.filter(m=>new Date(m.kickoff_at)>=from&&new Date(m.kickoff_at)<to).slice(-windowSize);
   if(evaluationWindow.length<60)return json({error:"Güvenilir kronolojik test için en az 60 maç gerekli.",available_matches:evaluationWindow.length},422);
+  const holdoutStart=Math.floor(evaluationWindow.length*0.7);
+  const offset=requestedOffset===null?holdoutStart:requestedOffset;
   const targets=evaluationWindow.slice(offset,offset+batchSize);
   if(!targets.length)return json({error:"Bu test aralığında istenen parti için maç yok.",evaluation_window_matches:evaluationWindow.length,offset},422);
   const v5={one:[],total:[],btts:[]},baseline={one:[],total:[],btts:[]};
-  const holdoutStart=Math.floor(evaluationWindow.length*0.7);
   for(let i=0;i<targets.length;i++){
     const m=targets[i];
     const history=all.filter(x=>x.league_id===m.league_id&&new Date(x.kickoff_at)<new Date(m.kickoff_at)&&new Date(x.kickoff_at)>=new Date(new Date(m.kickoff_at).getTime()-1095*86400000)).slice(-1200);
