@@ -16,7 +16,11 @@ const getCurrentWeekRange = (base = new Date()) => {
   end.setDate(end.getDate() + 7);
   return { start, end };
 };
-const isFinishedMatch = match => ["finished", "completed", "ended", "FT"].includes(String(match.status || "").toLowerCase());
+const isFinishedMatch = match => ["finished", "completed", "ended", "ft"].includes(String(match.status || "").toLowerCase());
+const predictionClass = (report, market, selection) => {
+  const result = report?.prediction_results?.[market + "|" + selection];
+  return result === "won" ? "mc-prediction-outcome won" : result === "lost" ? "mc-prediction-outcome lost" : "";
+};
 
 export default function MatchCenter({ isAdmin, mode = "matches" }) {
   const [matches, setMatches] = useState([]);
@@ -71,14 +75,25 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     if (leagueResult.error) throw leagueResult.error;
     if (analysisResult.error) throw analysisResult.error;
     if (syncResult.error) throw syncResult.error;
+    const analysisIds = [...new Set((analysisResult.data || []).map(run => run.id))];
+    const predictionResult = analysisIds.length
+      ? await supabase.from("predictions").select("analysis_run_id,market,selection,result").in("analysis_run_id", analysisIds)
+      : { data: [], error: null };
+    if (predictionResult.error) throw predictionResult.error;
     setLastSync(syncResult.data || null);
     const teams = new Map((teamResult.data || []).map(t => [t.id, t]));
     const leagues = new Map((leagueResult.data || []).map(l => [l.id, l]));
+    const settledByAnalysis = {};
+    for (const prediction of predictionResult.data || []) {
+      if (!settledByAnalysis[prediction.analysis_run_id]) settledByAnalysis[prediction.analysis_run_id] = {};
+      settledByAnalysis[prediction.analysis_run_id][prediction.market + "|" + prediction.selection] = prediction.result;
+    }
     const latestReports = {};
     for (const run of analysisResult.data || []) {
       if (!latestReports[run.match_id]) latestReports[run.match_id] = {
         analysis_id: run.id, probabilities: run.probabilities, metrics: run.metrics,
-        confidence: Number(run.confidence), summary: run.summary, created_at: run.created_at, model_name: run.model_name
+        confidence: Number(run.confidence), summary: run.summary, created_at: run.created_at, model_name: run.model_name,
+        prediction_results: settledByAnalysis[run.id] || {}
       };
     }
     setReports(latestReports);
@@ -225,8 +240,8 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
             <small>Kaynak: {sourceTR(match.source)}</small>
             <div className="mc-match-actions">
               <button className={"mc-fav " + (favoriteIds.has(match.id) ? "active" : "")} onClick={() => toggleFavorite(match.id)}><Heart size={13} fill={favoriteIds.has(match.id) ? "currentColor" : "none"}/>{favoriteIds.has(match.id) ? "Takipte" : "Takip et"}</button>
-              <button className="mc-analyze" onClick={() => analyze(match)} disabled={busy || match.status !== "scheduled" || new Date(match.kickoff_at).getTime() <= Date.now()}>
-              {busy ? "Hesaplanıyor..." : <><Target size={14}/> Analiz et</>}
+              <button className="mc-analyze" onClick={() => analyze(match)} disabled={busy || !!report || match.status !== "scheduled" || new Date(match.kickoff_at).getTime() <= Date.now()}>
+              {busy ? "Hesaplanıyor..." : report ? <><CheckCircle2 size={14}/> Analiz hazır</> : <><Target size={14}/> Analiz et</>}
               </button>
             </div>
           </div>
@@ -235,16 +250,16 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
               <div className="mc-report-title"><BarChart3 size={15}/><b>Maç öncesi SKORZE AI analizi</b><small>{report.model_name || "SKORZE AI"}</small></div>
               {report.created_at && <small className="mc-analysis-date">Analiz zamanı: {dateTR(report.created_at)}</small>}
               <div className="mc-probs">
-                <div><small>1 · {match.home?.name}</small><b>%{report.probabilities?.home_win ?? "—"}</b></div>
-                <div><small>X · Beraberlik</small><b>%{report.probabilities?.draw ?? "—"}</b></div>
-                <div><small>2 · {match.away?.name}</small><b>%{report.probabilities?.away_win ?? "—"}</b></div>
+                <div className={predictionClass(report, "1x2", "home")}><small>1 · {match.home?.name}</small><b>%{report.probabilities?.home_win ?? "—"}</b></div>
+                <div className={predictionClass(report, "1x2", "draw")}><small>X · Beraberlik</small><b>%{report.probabilities?.draw ?? "—"}</b></div>
+                <div className={predictionClass(report, "1x2", "away")}><small>2 · {match.away?.name}</small><b>%{report.probabilities?.away_win ?? "—"}</b></div>
               </div>
               <div className="mc-analysis-markets">
-                <div><span>2,5 Gol Üst</span><b>%{report.probabilities?.over_2_5 ?? "—"}</b></div>
-                <div><span>2,5 Gol Alt</span><b>%{report.probabilities?.under_2_5 ?? "—"}</b></div>
-                <div><span>İlk yarıda gol</span><b>%{report.probabilities?.first_half_goal ?? "—"}</b></div>
-                <div><span>İlk yarı golsüz</span><b>%{report.probabilities?.first_half_no_goal ?? "—"}</b></div>
-                <div><span>Karşılıklı gol</span><b>%{report.probabilities?.btts_yes ?? "—"}</b></div>
+                <div className={predictionClass(report, "total_goals", "over_2_5")}><span>2,5 Gol Üst</span><b>%{report.probabilities?.over_2_5 ?? "—"}</b></div>
+                <div className={predictionClass(report, "total_goals", "under_2_5")}><span>2,5 Gol Alt</span><b>%{report.probabilities?.under_2_5 ?? "—"}</b></div>
+                <div className={predictionClass(report, "first_half_goal", "goal")}><span>İlk yarıda gol</span><b>%{report.probabilities?.first_half_goal ?? "—"}</b></div>
+                <div className={predictionClass(report, "first_half_goal", "no_goal")}><span>İlk yarı golsüz</span><b>%{report.probabilities?.first_half_no_goal ?? "—"}</b></div>
+                <div className={predictionClass(report, "btts", "yes")}><span>Karşılıklı gol</span><b>%{report.probabilities?.btts_yes ?? "—"}</b></div>
                 <div><span>Model gol beklentisi</span><b>{report.metrics?.expected_goals?.home ?? "—"} – {report.metrics?.expected_goals?.away ?? "—"}</b></div>
               </div>
               <div className="mc-top-score">
