@@ -26,28 +26,6 @@ function weightedAverage(rows: any[], teamId: string) {
   });
   return { gf: gf / Math.max(weightSum, 0.0001), ga: ga / Math.max(weightSum, 0.0001), n: rows.length };
 }
-function buildGlobalElo(matches: any[], homeAdvantage = 55) {
-  const ratings: Record<string, number> = {};
-  const ordered = [...matches].sort((a,b) => new Date(a.kickoff_at).getTime() - new Date(b.kickoff_at).getTime());
-  for (const m of ordered) {
-    const h = m.home_team_id, a = m.away_team_id;
-    if (!h || !a || m.home_score === null || m.away_score === null) continue;
-    if (ratings[h] === undefined) ratings[h] = 1500;
-    if (ratings[a] === undefined) ratings[a] = 1500;
-    const rh = ratings[h] + homeAdvantage, ra = ratings[a];
-    const expected = 1 / (1 + Math.pow(10, (ra - rh) / 400));
-    const hs = Number(m.home_score), as = Number(m.away_score);
-    const actual = hs > as ? 1 : hs === as ? 0.5 : 0;
-    const margin = Math.abs(hs - as);
-    const marginFactor = margin > 1 ? Math.log(margin + 1) * (2.2 / (Math.abs(rh - ra) * 0.001 + 2.2)) : 1;
-    const k = 20 * marginFactor;
-    const change = k * (actual - expected);
-    ratings[h] += change;
-    ratings[a] -= change;
-  }
-  return ratings;
-}
-
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Yalnızca POST kabul edilir." }, 405);
