@@ -8,7 +8,6 @@ with ranked as (
       order by p.probability desc, p.created_at desc
     ) as pick_rank
   from public.predictions p
-  where p.result = 'lost'
 )
 select
   p.id as prediction_id,
