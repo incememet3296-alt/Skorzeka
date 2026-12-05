@@ -8,6 +8,7 @@ const pickName = (market, selection) => {
   if (market === "1x2") return ({ home:"Ev sahibi", draw:"Beraberlik", away:"Deplasman" }[selection] || selection);
   if (market === "total_goals") return selection === "over_2_5" ? "2,5 üst" : "2,5 alt";
   if (market === "btts") return selection === "yes" ? "Karşılıklı gol var" : "Karşılıklı gol yok";
+  if (market === "first_half_goal") return selection === "goal" ? "İlk yarı gol var" : "İlk yarı gol yok";
   return selection;
 };
 
@@ -71,6 +72,7 @@ export default function PostMatchReview() {
         const oneXTwo = latest.filter(p=>p.market==="1x2");
         const total = latest.filter(p=>p.market==="total_goals");
         const btts = latest.filter(p=>p.market==="btts");
+        const firstHalf = latest.filter(p=>p.market==="first_half_goal");
         const summarize = group => {
           if (!group.length || group.some(p=>!p.result)) return null;
           const top = [...group].sort((a,b)=>Number(b.probability)-Number(a.probability))[0];
@@ -81,6 +83,7 @@ export default function PostMatchReview() {
           ...m, home:teams.get(m.home_team_id)||"Ev sahibi", away:teams.get(m.away_team_id)||"Deplasman",
           league:leagues.get(m.league_id)||"Lig bilgisi yok",
           resultOneXTwo:summarize(oneXTwo), resultTotal:summarize(total), resultBtts:summarize(btts),
+          resultFirstHalf:summarize(firstHalf),
           events:eventsByMatch.get(m.id)||[]
         };
       });
@@ -109,6 +112,7 @@ export default function PostMatchReview() {
           {!match.resultOneXTwo.correct && match.resultOneXTwo.reason && <small>{match.resultOneXTwo.reason}</small>}
           {match.resultTotal && <div className="pr-eval-row"><span>Gol tahmini</span><b>{pickName("total_goals",match.resultTotal.predicted)}</b><em className={match.resultTotal.correct?"correct":"wrong"}>{match.resultTotal.correct?"Doğru":"Yanlış"}</em></div>}
           {match.resultBtts && <div className="pr-eval-row"><span>KG tahmini</span><b>{pickName("btts",match.resultBtts.predicted)}</b><em className={match.resultBtts.correct?"correct":"wrong"}>{match.resultBtts.correct?"Doğru":"Yanlış"}</em></div>}
+          {match.resultFirstHalf && <div className="pr-eval-row"><span>İlk yarı gol</span><b>{pickName("first_half_goal",match.resultFirstHalf.predicted)}</b><em className={match.resultFirstHalf.correct?"correct":"wrong"}>{match.resultFirstHalf.correct?"Doğru":"Yanlış"}</em></div>}
         </div> : <div className="pr-no-prediction"><BarChart3 size={14}/> Bu maç için önceden kaydedilmiş tahmin yok.</div>}
         {match.events.length > 0 && <div className="pr-events"><span className="pr-events-title">GOL DAKİKALARI · KAYNAK VERİSİ</span>
           <div className="pr-events-list">{match.events.map((event,index)=><span key={event.match_id+"-"+event.minute+"-"+index}><b>{event.minute}'</b> {event.details?.scorer || "Gol"}</span>)}</div>
