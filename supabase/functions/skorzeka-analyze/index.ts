@@ -250,6 +250,54 @@ Deno.serve(async (req: Request) => {
   const firstHalfGoalProbability = (1 - Math.exp(-0.45 * (expectedHomeGoals + expectedAwayGoals))) * 100;
   probabilities.first_half_goal = Number(firstHalfGoalProbability.toFixed(1));
   probabilities.first_half_no_goal = Number((100 - firstHalfGoalProbability).toFixed(1));
+
+  // Calibrate only from this exact model version's settled out-of-sample predictions.
+  // The database function returns a selection only after at least 100 settled samples.
+  const { data: calibrationRows, error: calibrationError } = await db.rpc("skorzeka_get_model_calibration");
+  const calibrationMap = new Map((calibrationRows || []).map((row: any) => [
+    String(row.market) + "|" + String(row.selection), Number(row.calibration_multiplier)
+  ]));
+  const calibratedMarkets: string[] = [];
+  const applyCalibration = (market: string, entries: Array<{ key: string; selection: string }>) => {
+    const factors = entries.map(entry => calibrationMap.get(market + "|" + entry.selection));
+    if (factors.some(value => value === undefined || !Number.isFinite(Number(value)))) return;
+    const raw = entries.map((entry, index) => Math.max(0, Number((probabilities as any)[entry.key]) * Number(factors[index])));
+    const sum = raw.reduce((total, value) => total + value, 0);
+    if (!sum) return;
+    entries.forEach((entry, index) => {
+      (probabilities as any)[entry.key] = Number((raw[index] / sum * 100).toFixed(1));
+    });
+    calibratedMarkets.push(market);
+  };
+  applyCalibration("1x2", [
+    { key: "home_win", selection: "home" },
+    { key: "draw", selection: "draw" },
+    { key: "away_win", selection: "away" }
+  ]);
+  applyCalibration("total_goals", [
+    { key: "over_2_5", selection: "over_2_5" },
+    { key: "under_2_5", selection: "under_2_5" }
+  ]);
+  applyCalibration("btts", [
+    { key: "btts_yes", selection: "yes" },
+    { key: "btts_no", selection: "no" }
+  ]);
+  applyCalibration("first_half_goal", [
+    { key: "first_half_goal", selection: "goal" },
+    { key: "first_half_no_goal", selection: "no_goal" }
+  ]);
+  const calibrationState = {
+    status: calibratedMarkets.length ? "active" : "collecting_validation_data",
+    calibrated_markets: calibratedMarkets,
+    minimum_samples_per_selection: 100,
+    available_selection_samples: (calibrationRows || []).map((row: any) => ({
+      market: row.market, selection: row.selection, sample_count: Number(row.sample_count)
+    })),
+    lookup_error: calibrationError?.message || null,
+    note: calibratedMarkets.length
+      ? "Yalnızca aynı model sürümünde en az 100 sonuçlanmış örneğe sahip pazarlar sınırlı kalibrasyon aldı."
+      : "Henüz her seçim için yeterli doğrulanmış örnek yok. Tahmin olasılıkları otomatik değiştirilmedi."
+  };
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
     expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorze AI gol modeli; %70 bu sezon takım performansı + %30 bu sezon lig ortalaması. Sağlayıcı xG verisi değildir." },
@@ -275,10 +323,13 @@ Deno.serve(async (req: Request) => {
   // We retain historical miss diagnostics, but do not independently recalibrate markets
   // until a sufficiently large, audited out-of-sample dataset is available.
   metrics.learning_from_failed_predictions = {
-    status: "diagnostic_only",
-    note: "Geçmiş tahmin hataları izlenir; yeterli ve doğrulanmış örnek oluşana kadar olasılıkları bağımsız değiştirmez."
+    status: calibrationState.status,
+    minimum_samples_per_selection: 100,
+    calibrated_markets: calibratedMarkets,
+    note: calibrationState.note
   };
-  metrics.probabilities_adjusted_by_current_season_results = false;
+  metrics.probability_calibration = calibrationState;
+  metrics.probabilities_adjusted_by_current_season_results = calibratedMarkets.length > 0;
   summary = homeTeam.name + " - " + awayTeam.name + ": en olası skor " + scores[0].score + ".";
 
   const { data: run, error: runError } = await db.from("analysis_runs").insert({
