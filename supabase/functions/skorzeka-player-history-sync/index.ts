@@ -13,7 +13,8 @@ const norm = (s: string) => {
   const aliases: Record<string,string> = {
     "man city":"manchester city","man utd":"manchester utd","manchester united":"manchester utd",
     "spurs":"tottenham","tottenham hotspur":"tottenham","nott m forest":"nottingham forest",
-    "notts forest":"nottingham forest","wolves":"wolverhampton","brighton":"brighton hove albion",
+    "notts forest":"nottingham forest","wolves":"wolverhampton","wolverhampton wanderers":"wolverhampton",
+    "leeds united":"leeds","newcastle united":"newcastle","brighton":"brighton hove albion",
     "west ham":"west ham united"
   };
   return aliases[key] || key;
@@ -207,8 +208,7 @@ Deno.serve(async (req: Request) => {
         if (!fixture || fixture.finished !== true || Number(item.minutes || 0) <= 0) continue;
         const matchId = internalMatchByFixture.get(fixtureId) || null;
         if (matchId) linkedRows++;
-        records.push({
-          match_id: matchId,
+        const record: any = {
           player_id: result.player.id,
           provider: "fpl",
           external_match_id: String(fixtureId),
@@ -241,7 +241,10 @@ Deno.serve(async (req: Request) => {
             total_points: Number(item.total_points || 0),
           },
           synced_at: nowIso,
-        });
+        };
+        // Omitting match_id when no safe match is found preserves an existing link on upsert.
+        if (matchId) record.match_id = matchId;
+        records.push(record);
       }
     }
     for (let i = 0; i < records.length; i += 100) {
