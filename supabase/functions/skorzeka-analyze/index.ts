@@ -271,71 +271,15 @@ Deno.serve(async (req: Request) => {
     model_weights: { team_performance: 0.7, current_season_league_average: 0.3 },
     model_note: "Poisson + Dixon–Coles. Takım performansı bu sezon oynanan tüm organizasyonlardaki tamamlanmış maçlardan (%70), lig ortalaması analiz edilen organizasyonun bu sezon maçlarından (%30) hesaplanır. Geçmiş sezon ve canlı maç verisi kullanılmaz."
   };
-  // Learn only from settled predictions in this same league and season.
-  const priorMatchIds = baselineRows.map((m: any) => m.id);
-  let learningRows: any[] = [];
-  if (priorMatchIds.length) {
-    const { data: prior, error: learningError } = await db.from("predictions")
-      .select("match_id,analysis_run_id,market,selection,result,probability,review_reason,created_at")
-      .in("match_id", priorMatchIds).not("result", "is", null)
-      .order("created_at", { ascending: false }).limit(3000);
-    if (learningError) return json({ error: "Bu sezonun tahmin değerlendirmeleri alınamadı: " + learningError.message }, 500);
-    const latestRunByMarket = new Map<string, string | null>();
-    for (const row of prior || []) {
-      const key = [row.match_id, row.market].join("|");
-      if (!latestRunByMarket.has(key)) latestRunByMarket.set(key, row.analysis_run_id || null);
-    }
-    const unique = new Map<string, any>();
-    for (const row of prior || []) {
-      const groupKey = [row.match_id, row.market].join("|");
-      if (latestRunByMarket.get(groupKey) !== (row.analysis_run_id || null)) continue;
-      const key = [row.match_id, row.market, row.selection].join("|");
-      if (!unique.has(key)) unique.set(key, row);
-    }
-    learningRows = [...unique.values()];
-  }
-  const marketLearning: any = {};
-  const blend = (model: number[], empirical: number[], weight = 0.15) => {
-    const values = model.map((p, i) => p * (1 - weight) + (empirical[i] || 0) * weight);
-    const sum = values.reduce((a, b) => a + b, 0);
-    return values.map(v => sum ? v / sum : 0);
+  // All displayed markets are derived from the same coherent score distribution.
+  // We retain historical miss diagnostics, but do not independently recalibrate markets
+  // until a sufficiently large, audited out-of-sample dataset is available.
+  metrics.learning_from_failed_predictions = {
+    status: "diagnostic_only",
+    note: "Geçmiş tahmin hataları izlenir; yeterli ve doğrulanmış örnek oluşana kadar olasılıkları bağımsız değiştirmez."
   };
-  const calibrate = (market: string, selections: string[], current: number[]) => {
-    const rows = learningRows.filter(r => r.market === market && selections.includes(r.selection));
-    const matchIds = new Set(rows.map(r => r.match_id));
-    const topByMatch = new Map<string, any>();
-    for (const row of rows) {
-      const key = row.match_id;
-      const existing = topByMatch.get(key);
-      if (!existing || Number(row.probability) > Number(existing.probability)) topByMatch.set(key, row);
-    }
-    const misses = [...topByMatch.values()].filter(r => r.result === "lost");
-    const reasonCounts: Record<string, number> = {};
-    for (const row of misses) {
-      const reason = row.review_reason || "unclassified_miss";
-      reasonCounts[reason] = (reasonCounts[reason] || 0) + 1;
-    }
-    if (matchIds.size < 10) {
-      marketLearning[market] = { samples: matchIds.size, misses: misses.length, reason_counts: reasonCounts, applied: false, reason: "En az 10 tamamlanmış sezon içi örnek gerekli." };
-      return current;
-    }
-    const empirical = selections.map(selection => {
-      const selected = rows.filter(r => r.selection === selection);
-      const wins = selected.filter(r => r.result === "won").length;
-      return wins / Math.max(selected.length, 1);
-    });
-    marketLearning[market] = { samples: matchIds.size, misses: misses.length, reason_counts: reasonCounts, applied: true, weight: 0.15, empirical };
-    return blend(current, empirical, 0.15);
-  };
-  const p1 = calibrate("1x2", ["home", "draw", "away"], [probabilities.home_win / 100, probabilities.draw / 100, probabilities.away_win / 100]);
-  [probabilities.home_win, probabilities.draw, probabilities.away_win] = p1.map(v => Number((v * 100).toFixed(1)));
-  const pTotal = calibrate("total_goals", ["over_2_5", "under_2_5"], [probabilities.over_2_5 / 100, probabilities.under_2_5 / 100]);
-  [probabilities.over_2_5, probabilities.under_2_5] = pTotal.map(v => Number((v * 100).toFixed(1)));
-  const pBtts = calibrate("btts", ["yes", "no"], [probabilities.btts_yes / 100, probabilities.btts_no / 100]);
-  [probabilities.btts_yes, probabilities.btts_no] = pBtts.map(v => Number((v * 100).toFixed(1)));
-  metrics.learning_from_failed_predictions = marketLearning;
-  metrics.probabilities_adjusted_by_current_season_results = true;
-  summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
+  metrics.probabilities_adjusted_by_current_season_results = false;
+  summary = homeTeam.name + " - " + awayTeam.name + ": en olası skor " + scores[0].score + ".";
 
   const { data: run, error: runError } = await db.from("analysis_runs").insert({
     match_id: match.id, model_name: "SKORZE AI Season Poisson-DC v2 (70/30)", analysis_type: "pre_match",
@@ -350,7 +294,9 @@ Deno.serve(async (req: Request) => {
     { match_id: match.id, analysis_run_id: run.id, market: "total_goals", selection: "over_2_5", probability: probabilities.over_2_5 },
     { match_id: match.id, analysis_run_id: run.id, market: "total_goals", selection: "under_2_5", probability: probabilities.under_2_5 },
     { match_id: match.id, analysis_run_id: run.id, market: "btts", selection: "yes", probability: probabilities.btts_yes },
-    { match_id: match.id, analysis_run_id: run.id, market: "btts", selection: "no", probability: probabilities.btts_no }
+    { match_id: match.id, analysis_run_id: run.id, market: "btts", selection: "no", probability: probabilities.btts_no },
+    { match_id: match.id, analysis_run_id: run.id, market: "first_half_goal", selection: "goal", probability: probabilities.first_half_goal },
+    { match_id: match.id, analysis_run_id: run.id, market: "first_half_goal", selection: "no_goal", probability: probabilities.first_half_no_goal }
   ];
   const { error: predictionError } = await db.from("predictions").insert(predictions);
   if (predictionError) return json({ error: "Analiz oluşturuldu ancak tahmin arşivine yazılamadı: " + predictionError.message, analysis_id: run.id }, 500);
