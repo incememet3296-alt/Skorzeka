@@ -346,7 +346,7 @@ Deno.serve(async (req: Request) => {
           expected_assists: sumKnown(summaries.map((p: any) => p.expected_assists)),
           top_contributors: summaries.sort((a: any, b: any) => b.score - a.score).slice(0, 6).map(({ score, ...p }: any) => p),
           window: "Her oyuncunun maç başına son 5 görünümü; yalnızca başlama saatinden önceki 180 gün.",
-          note: "Kapsam, geçmişi alınmış oyuncularla sınırlıdır; ilk 11 tahmini değildir. Son 5 maç görünümü, eksik oyuncu katkısının hesaplanmasında sınırlı etkiyle kullanılır.",
+          note: "Kapsam, geçmişi alınmış oyuncularla sınırlıdır; ilk 11 tahmini değildir ve henüz gol olasılıklarına ağırlık verilmez.",
         };
       };
       homePlayerRecentForm = summarizePlayerRecentForm(match.home_team_id);
@@ -407,8 +407,10 @@ Deno.serve(async (req: Request) => {
           unavailable_players: unavailableCount, lost_attack_share: Number(lostShare.toFixed(3)),
           recent_form_players: recentFormPlayers,
           average_recent_form_multiplier: recentFormPlayers ? Number((recentFormMultiplierSum / recentFormPlayers).toFixed(3)) : 1,
-          lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),
-          note: "Premier League oyuncularının sezon xG/xA katkısı, mevcutsa son 5 maç xG/xA formu ve sakatlık/ceza durumu kullanılır. İlk 11 kesinliği yoktur; etki en fazla %6 ile sınırlandırılır."
+          candidate_lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),
+          lambda_multiplier: 1,
+          applied_to_probabilities: false,
+          note: "Premier League oyuncularının sezon xG/xA katkısı, son 5 maç formu ve sakatlık/ceza bilgisi aday etkiyi hesaplamak için raporlanır. Bu aday düzeltme henüz olasılıklara uygulanmaz; geçmiş ilk 11 ve uygunluk kayıtlarıyla doğrulanması gerekir."
         };
       };
       homePlayerImpact = computeImpact(match.home_team_id);
@@ -454,7 +456,7 @@ Deno.serve(async (req: Request) => {
   const baseLambdaAway = clamp(teamStrength.lambdaAway * Math.exp(awaySeasonForm.blend_weight * Math.log(awayFormFactor)), 0.15, 4.5);
   const lambdaHome = clamp(baseLambdaHome * Number(homePlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
   const lambdaAway = clamp(baseLambdaAway * Number(awayPlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
-  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Form";
+  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic";
   const teamModelWeight = 1;
   const runtimeConfig = { status: "time_decayed_attack_defence", validation_samples: 0, validation_brier: null, baseline_validation_brier: null };
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
@@ -580,7 +582,7 @@ Deno.serve(async (req: Request) => {
       home: homePlayerImpact, away: awayPlayerImpact,
       recent_form: { home: homePlayerRecentForm, away: awayPlayerRecentForm },
       history_sync: playerHistorySync,
-      note: "Sezon xG/xA, güncel sakatlık/ceza ve mevcutsa son 5 maç oyuncu xG/xA formu, eksik oyuncu katkı payını hesaplar. Takım gol beklentisine etkisi en fazla %6 ile sınırlıdır; doğrulanmış ilk 11 değildir. Diğer liglerde oyuncu etkisi uygulanmaz."
+      note: "Oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporda gösterilir. Hesaplanan aday oyuncu düzeltmesi, geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar maç olasılıklarına uygulanmaz. Diğer liglerde oyuncu verisi bağlı değildir."
     },
     season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, previous_seasons_role: "stabilizing_prior_only", historical_window_years: 3 },
     top_scores: scores.slice(0, 5),
@@ -589,7 +591,7 @@ Deno.serve(async (req: Request) => {
     data_coverage_details: dataCoverageDetails,
     first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, note: "İlk yarı gol oranı, iki takımın kayıtlı geçmiş maçlarındaki devre skorlarından tahmin edilir; yeterli veri yoksa %45 nötr öncül kullanılır." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
-    model_note: "Current-Season Adaptive Dixon–Coles v7 Player Form: Premier League oyuncularının güncel sezon xG/xA katkısı ve mevcut son 5 maç xG/xA formu, eksik oyuncuların hücum katkısı payını hesaplamak için kullanılır. Sakatlık/ceza kaynaklı takım gol beklentisi düzeltmesi en fazla %6 ile sınırlandırılır; doğrulanmış ilk 11 yoksa oyuncu yokluğu kesin kabul edilmez. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
+    model_note: "Current-Season Adaptive Dixon–Coles v7 Player Context Diagnostic: Premier League oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporlanır; aday oyuncu etkisi hesaplanır ancak geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar gol olasılıklarına uygulanmaz. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
   // All displayed markets are derived from the same coherent score distribution.
   // We retain historical miss diagnostics, but do not independently recalibrate markets
