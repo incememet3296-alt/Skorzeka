@@ -273,27 +273,10 @@ Deno.serve(async (req: Request) => {
   const matrix: number[][] = [];
   let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0;
   const maxGoals = 12;
-  const modelName = "SKORZE AI Season Poisson-DC v3 (adaptive)";
-  const { data: runtimeConfig, error: runtimeConfigError } = await db.from("model_runtime_config")
-    .select("active_team_weight,status,training_samples,validation_samples,validation_brier,baseline_validation_brier")
-    .eq("model_name", modelName).maybeSingle();
-  if (runtimeConfigError) return json({ error: "Model ayarları okunamadı: " + runtimeConfigError.message }, 500);
-  const teamModelWeight = Math.max(0, Math.min(1, Number(runtimeConfig?.active_team_weight ?? 0)));
-  const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
-    let p = poisson(homeLambda, hg) * poisson(awayLambda, ag);
-    const rho = -0.06;
-    if (hg === 0 && ag === 0) p *= (1 - homeLambda * awayLambda * rho);
-    else if (hg === 0 && ag === 1) p *= (1 + homeLambda * rho);
-    else if (hg === 1 && ag === 0) p *= (1 + awayLambda * rho);
-    else if (hg === 1 && ag === 1) p *= (1 - rho);
-    return Math.max(0, p);
-  };
   for (let hg = 0; hg <= maxGoals; hg++) {
     matrix[hg] = [];
     for (let ag = 0; ag <= maxGoals; ag++) {
-      const teamP = dcProbability(lambdaHome, lambdaAway, hg, ag);
-      const leagueP = dcProbability(leagueHome, leagueAway, hg, ag);
-      matrix[hg][ag] = teamModelWeight * teamP + (1 - teamModelWeight) * leagueP;
+      matrix[hg][ag] = dcProbability(lambdaHome, lambdaAway, hg, ag);
       total += matrix[hg][ag];
     }
   }
