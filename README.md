@@ -73,7 +73,7 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 - **Maç bağlamı:** Dinlenme günleri, son 14/30 gündeki maç yoğunluğu ve son beş karşılaşmanın ikili rekabet özeti raporlanır. Bu bağlam verileri yeterli geriye dönük test yapılana kadar olasılıklara ağırlık olarak eklenmez.
 - **Geçmiş maç şartı:** Takım başına asgari maç sayısı zorunluluğu kaldırılmıştır. Bu sezon takım verisi yoksa model lig ortalamasına dayalı başlangıç değeri kullanır ve veri kapsamını düşük gösterir.
 - **Sezon sınırı:** Analiz, hata kalibrasyonu ve geriye dönük test yalnızca aktif ligin mevcut sezon verisini kullanır. Eski sezon kayıtları veritabanından silinmez ancak model sorgularına dahil edilmez.
-- **Hata öğrenimi:** Tamamlanan maçların başarısız tahminleri gerçek skor, hata pazarı ve açıklamasıyla kaydedilir. Aynı lig/sezonda en az 10 sonuçlanmış maç örneği oluştuğunda pazar olasılıkları sınırlı bir ampirik kalibrasyonla güncellenir.
+- **Hata öğrenimi:** Tamamlanan maçların tahminleri gerçek skorla değerlendirilir. Kalibrasyon yalnızca aynı model sürümü ve pazar/seçim için en az 100 sonuçlanmış tahmin biriktiğinde, sınırlı 0,85–1,15 çarpanıyla uygulanır. Yeni v7 modeli bu değerlendirme listesine dahildir; eski model sonuçları v7 kalibrasyonuna karıştırılmaz.
 - **Model değerlendirmesi:** Gerçek tahmin arşivi ve ayrı kronolojik geriye dönük test üzerinden doğruluk, Brier, Log Loss ve kalibrasyon ölçülür.
 
 Bu olasılıklar istatistiksel tahmindir; kesin sonuç veya kazanç garantisi değildir. Model kalitesi yeterli örneklem oluşmadan yüksek gösterilmez.
