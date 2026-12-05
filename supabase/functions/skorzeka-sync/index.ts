@@ -75,22 +75,63 @@ async function settlePredictions(db: any, matchRows: any[]) {
   const completed = matchRows.filter(m => m.status === "finished" && m.home_score !== null && m.away_score !== null);
   if (!completed.length) return;
   const ids = completed.map(m => m.id);
-  const { data: pending } = await db.from("predictions").select("id,match_id,market,selection").in("match_id", ids).is("result", null);
+  const { data: pending, error } = await db.from("predictions")
+    .select("id,match_id,market,selection,probability")
+    .in("match_id", ids).is("result", null);
+  if (error || !pending?.length) return;
   const results = new Map(completed.map(m => [m.id, m]));
-  const won: string[] = [], lost: string[] = [];
-  for (const p of pending || []) {
-    const m = results.get(p.match_id);
+  for (const p of pending) {
+    const m: any = results.get(p.match_id);
     if (!m) continue;
     const hs = Number(m.home_score), as = Number(m.away_score);
+    const actual1x2 = hs > as ? "home" : hs === as ? "draw" : "away";
+    const actualTotal = hs + as;
+    const actualBtts = hs > 0 && as > 0;
     let outcome: boolean | null = null;
-    if (p.market === "1x2") outcome = p.selection === "home" ? hs > as : p.selection === "draw" ? hs === as : hs < as;
-    if (p.market === "total_goals") outcome = p.selection === "over_2_5" ? hs + as >= 3 : hs + as < 3;
-    if (p.market === "btts") outcome = p.selection === "yes" ? hs > 0 && as > 0 : hs === 0 || as === 0;
-    if (outcome === true) won.push(p.id);
-    if (outcome === false) lost.push(p.id);
+    let actual: string | number | boolean = "";
+    let reviewReason: string | null = null;
+    let explanation = "";
+    if (p.market === "1x2") {
+      actual = actual1x2;
+      outcome = p.selection === actual1x2;
+      if (!outcome) {
+        reviewReason = "match_result_miss";
+        explanation = "Modelin seçtiği maç sonucu gerçekleşmedi; gerçek sonuç " + actual1x2 + ".";
+      }
+    } else if (p.market === "total_goals") {
+      actual = actualTotal;
+      outcome = p.selection === "over_2_5" ? actualTotal >= 3 : actualTotal < 3;
+      if (!outcome) {
+        reviewReason = "goal_total_miss";
+        explanation = "Toplam gol tahmini tutmadı; gerçek toplam gol " + actualTotal + ".";
+      }
+    } else if (p.market === "btts") {
+      actual = actualBtts;
+      outcome = p.selection === "yes" ? actualBtts : !actualBtts;
+      if (!outcome) {
+        reviewReason = "btts_miss";
+        explanation = "Karşılıklı gol beklentisi gerçekleşmedi; gerçek skor " + hs + "-" + as + ".";
+      }
+    }
+    if (outcome === null) continue;
+    const { error: updateError } = await db.from("predictions").update({
+      result: outcome ? "won" : "lost",
+      review_reason: reviewReason,
+      review_details: {
+        explanation: explanation || "Tahmin gerçekleşti.",
+        actual_score: hs + "-" + as,
+        actual_outcome: actual,
+        predicted_selection: p.selection,
+        predicted_probability: Number(p.probability),
+        market: p.market,
+        home_score: hs,
+        away_score: as,
+        total_goals: actualTotal
+      },
+      reviewed_at: new Date().toISOString()
+    }).eq("id", p.id);
+    if (updateError) console.error("Prediction review update failed:", p.id, updateError.message);
   }
-  if (won.length) await db.from("predictions").update({ result: "won" }).in("id", won);
-  if (lost.length) await db.from("predictions").update({ result: "lost" }).in("id", lost);
 }
 
 Deno.serve(async (req: Request) => {
