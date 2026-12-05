@@ -40,7 +40,6 @@ begin
     select * from (values
       ('skorzeka-api-football-super-lig-1','15 3 * * *','Süper Lig'),
       ('skorzeka-api-football-super-lig-2','45 3 * * *','Süper Lig'),
-      ('skorzeka-api-football-super-lig-3','15 4 * * *','Süper Lig'),
       ('skorzeka-api-football-premier-1','45 4 * * 1','Premier League'),
       ('skorzeka-api-football-premier-2','15 5 * * 1','Premier League'),
       ('skorzeka-api-football-laliga-1','45 4 * * 2','La Liga'),
