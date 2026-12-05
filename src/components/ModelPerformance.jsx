@@ -79,7 +79,7 @@ export default function ModelPerformance({ isAdmin = false }) {
           : { data: [], error: null };
         if (runError) throw runError;
         const runIds = (currentRuns || []).map(run => run.id);
-        const [predictionResult, failureResult] = await Promise.all([
+        const [predictionResult, failureResult, learningResult] = await Promise.all([
           runIds.length
             ? supabase.from("predictions").select("analysis_run_id,market,selection,probability,result,created_at")
                 .in("analysis_run_id", runIds).not("result", "is", null)
