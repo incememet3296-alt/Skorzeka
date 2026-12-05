@@ -136,7 +136,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: baselineRowsRaw, error: baselineError } = await db.from("matches")
     .select("id,home_score,away_score,home_team_id,away_team_id,kickoff_at")
-    .eq("league_id", match.league_id).gte("kickoff_at", seasonStartIso).lt("kickoff_at", match.kickoff_at)
+    .eq("league_id", match.league_id).gte("kickoff_at", seasonStartIso).lt("kickoff_at", seasonEndIso).lt("kickoff_at", match.kickoff_at)
     .eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null)
     .order("kickoff_at", { ascending: false }).limit(250);
   if (baselineError) return json({ error: "Bu sezonun lig ortalaması alınamadı: " + baselineError.message }, 500);
@@ -271,7 +271,7 @@ Deno.serve(async (req: Request) => {
   let learningRows: any[] = [];
   if (priorMatchIds.length) {
     const { data: prior, error: learningError } = await db.from("predictions")
-      .select("match_id,market,selection,result,probability,created_at")
+      .select("match_id,market,selection,result,probability,review_reason,created_at")
       .in("match_id", priorMatchIds).not("result", "is", null)
       .order("created_at", { ascending: false }).limit(3000);
     if (learningError) return json({ error: "Bu sezonun tahmin değerlendirmeleri alınamadı: " + learningError.message }, 500);
@@ -291,8 +291,14 @@ Deno.serve(async (req: Request) => {
   const calibrate = (market: string, selections: string[], current: number[]) => {
     const rows = learningRows.filter(r => r.market === market && selections.includes(r.selection));
     const matchIds = new Set(rows.map(r => r.match_id));
+    const misses = rows.filter(r => r.result === "lost");
+    const reasonCounts: Record<string, number> = {};
+    for (const row of misses) {
+      const reason = row.review_reason || "unclassified_miss";
+      reasonCounts[reason] = (reasonCounts[reason] || 0) + 1;
+    }
     if (matchIds.size < 10) {
-      marketLearning[market] = { samples: matchIds.size, applied: false, reason: "En az 10 tamamlanmış sezon içi örnek gerekli." };
+      marketLearning[market] = { samples: matchIds.size, misses: misses.length, reason_counts: reasonCounts, applied: false, reason: "En az 10 tamamlanmış sezon içi örnek gerekli." };
       return current;
     }
     const empirical = selections.map(selection => {
@@ -300,7 +306,7 @@ Deno.serve(async (req: Request) => {
       const wins = selected.filter(r => r.result === "won").length;
       return wins / Math.max(selected.length, 1);
     });
-    marketLearning[market] = { samples: matchIds.size, applied: true, weight: 0.15, empirical };
+    marketLearning[market] = { samples: matchIds.size, misses: misses.length, reason_counts: reasonCounts, applied: true, weight: 0.15, empirical };
     return blend(current, empirical, 0.15);
   };
   const p1 = calibrate("1x2", ["home", "draw", "away"], [probabilities.home_win / 100, probabilities.draw / 100, probabilities.away_win / 100]);
