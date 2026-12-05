@@ -10,12 +10,12 @@ SKORZE AI, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık ü
 - **Takip listem:** Kullanıcılar maçları kişisel listelerine ekleyebilir; kayıtlar hesap bazında korunur.
 - **Fikstür senkronizasyonu:** Sezon verileri sağlayıcının sayfalama bilgisiyle alınır; günlük merkezi güncelleme çalışır.
 - **Canlı skor senkronizasyonu:** OpenFoot Starter ile canlı maç skoru/dakikası 30 dakikada bir sunucu tarafında kontrol edilir; arayüz 30 saniyede bir yenilenir.
-- **Maç öncesi analiz:** Maç seçilerek sunucu tarafında Poisson, Dixon–Coles ve Elo birleşimiyle olasılık raporu oluşturulur.
+- **Maç öncesi analiz:** Yalnızca henüz başlamamış ve planlanmış maçlar için Poisson + Dixon–Coles olasılık raporu oluşturulur. Canlı veya başlamış maçlar analiz edilmez.
 - **Tahmin arşivi:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları saklanır.
-- **Sonuç değerlendirme:** Maç tamamlanıp skor güncellendiğinde bekleyen tahminler otomatik sonuçlandırılır.
-- **Maç sonrası:** Tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır. Ücretsiz kaynakların sağladığı gol dakikaları da gösterilir.
+- **Sonuç değerlendirme:** Maç tamamlanıp skor güncellendiğinde bekleyen tahminler otomatik sonuçlandırılır; başarısız tahminlerin nedenleri de raporlanır.
+- **Maç sonrası:** Bu sezon tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır. Ücretsiz kaynakların sağladığı gol dakikaları da gösterilir.
 - **Model performansı:** Sonuçlanmış tahminler üzerinden doğruluk, Brier skoru ve Log Loss hesaplanır.
-- **Yönetici geriye dönük testi:** Geçmiş maçlar kronolojik sırayla tekrar işlenir; her maç için yalnızca o tarihten önceki sonuçlar kullanılarak 1X2, gol ve KG tahminleri ölçülür. Olasılık kalibrasyon aralıkları da raporlanır.
+- **Yönetici model testi:** Yalnızca aktif liglerin bu sezonunda tamamlanmış maçlar kronolojik sırayla test edilir. Önceki sezonlar test verisine alınmaz.
 - **PWA:** Android tarayıcısından ana ekrana kurulabilir. Android için son test APK'sı [v1.0.10 sürümünde](https://github.com/incememet3296-alt/SKORZE AI/releases/tag/apk-v1.0.10) yayımlandı. Bu WebView test paketi Google Play üretim imzası taşımaz; Play Store yayını için ayrı özel üretim anahtarı gerekir. Önceki v1.0.6 test paketi kullanılmamalıdır.
 
 ## Veri kaynakları ve kapsam
@@ -32,7 +32,7 @@ OpenLigaDB verisi topluluk tarafından güncellenir; eksik veya gecikmeli sonuç
 
 ### Tarihsel arşiv ve ücretsiz istatistikler
 
-- **OpenFootball football.json (CC0-1.0):** 2023/24, 2024/25 ve 2025/26 sezonlarında Premier League, La Liga, Bundesliga, Serie A, Ligue 1, Eredivisie ve Primeira Liga maç sonuçları arşive alınır. Süper Lig için 2024/25 ve 2025/26 arşivleri mevcuttur; 2023/24 dosyası kaynakta bulunmadığı için içe aktarılmaz. Kamu malı lisansı nedeniyle tarihsel skor verisi araştırma ve model testi için kullanılabilir.
+- **OpenFootball football.json (CC0-1.0):** İçe aktarma işlevi artık yalnızca her aktif ligin veritabanında tanımlı güncel sezonunu dikkate alır. Önceki sezon arşivleri yeni analiz ve model testlerinde kullanılmaz.
 - **Open-Matchday:** 2026/27 sezonunda 75 yarışma için fikstür, sonuç, gol dakikaları ve bazı liglerde şut, isabetli şut, korner, faul ve kart verileri sunar. Kaynak yalnızca bilgilendirme ve ticari olmayan kullanım içindir; kapsam her ligde aynı değildir. Ticari kullanıma geçilirse bu kaynağın kullanımı ayrıca lisans açısından yeniden değerlendirilmelidir.
 - **Fantasy Premier League public API:** Premier League oyuncularının sakat, şüpheli, cezalı ve uygunluk durumlarını ücretsiz sağlar. Bu kaynak yalnızca İngiltere Premier League kapsamındadır; diğer liglerde oyuncu eksikleri gösterilmez.
 - **OpenLigaDB:** Bundesliga, Premier League ve Şampiyonlar Ligi için anahtarsız topluluk fikstür kaynağıdır.
@@ -55,11 +55,14 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 
 - **Poisson:** Gol sayısı ve skor olasılık dağılımı.
 - **Dixon–Coles:** Düşük skorlu maçlarda bağımlılık düzeltmesi.
-- **Elo:** Tamamlanmış maçlar kronolojik sırayla işlenerek genel takım gücü hesaplanır.
+- **Takım performansı ağırlığı:** Bu sezonun aynı ligindeki tamamlanmış maçlardan hesaplanan takım hücum/savunma performansı %70 ağırlık alır.
+- **Lig ortalaması ağırlığı:** Aynı ligin yalnızca bu sezon tamamlanmış maçlarından hesaplanan ev/deplasman gol ortalamaları %30 ağırlık alır.
 - **Tek skor dağılımı:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları aynı Poisson + Dixon–Coles skor matrisinden çıkarılır.
 - **Model gol tahmini:** Gösterilen gol beklentisi takım geçmişi ve lig ortalamalarından türetilir; sağlayıcı xG verisi değildir.
 - **Maç bağlamı:** Dinlenme günleri, son 14/30 gündeki maç yoğunluğu ve son beş karşılaşmanın ikili rekabet özeti raporlanır. Bu bağlam verileri yeterli geriye dönük test yapılana kadar olasılıklara ağırlık olarak eklenmez.
-- **Veri yeterliliği:** İki takımın da en az dört tamamlanmış geçmiş maçı yoksa tahmin üretilmez.
+- **Geçmiş maç şartı:** Takım başına asgari maç sayısı zorunluluğu kaldırılmıştır. Bu sezon takım verisi yoksa model lig ortalamasına dayalı başlangıç değeri kullanır ve veri kapsamını düşük gösterir.
+- **Sezon sınırı:** Analiz, hata kalibrasyonu ve geriye dönük test yalnızca aktif ligin mevcut sezon verisini kullanır. Eski sezon kayıtları veritabanından silinmez ancak model sorgularına dahil edilmez.
+- **Hata öğrenimi:** Tamamlanan maçların başarısız tahminleri gerçek skor, hata pazarı ve açıklamasıyla kaydedilir. Aynı lig/sezonda en az 10 sonuçlanmış maç örneği oluştuğunda pazar olasılıkları sınırlı bir ampirik kalibrasyonla güncellenir.
 - **Model değerlendirmesi:** Gerçek tahmin arşivi ve ayrı kronolojik geriye dönük test üzerinden doğruluk, Brier, Log Loss ve kalibrasyon ölçülür.
 
 Bu olasılıklar istatistiksel tahmindir; kesin sonuç veya kazanç garantisi değildir. Model kalitesi yeterli örneklem oluşmadan yüksek gösterilmez.
