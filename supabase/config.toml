@@ -5,3 +5,9 @@ verify_jwt = false
 
 [functions.skorzeka-analyze]
 verify_jwt = false
+
+[functions.skorzeka-review]
+verify_jwt = false
+
+[functions.skorzeka-backtest]
+verify_jwt = false
