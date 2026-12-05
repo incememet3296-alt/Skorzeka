@@ -244,7 +244,13 @@ Deno.serve(async (req: Request) => {
     note: "Veri kapsamı yalnızca mevcut veri miktarını gösterir; tahminin doğru çıkma olasılığı veya güven puanı değildir."
   };
   const confidence = null; // No calibrated confidence claim until this season's outcomes validate it.
-  let summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
+  const expectedHomeGoals = teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome;
+  const expectedAwayGoals = teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway;
+  // First-half scoring estimate: 45% of expected full-time goals, independently modeled.
+  const firstHalfGoalProbability = (1 - Math.exp(-0.45 * (expectedHomeGoals + expectedAwayGoals))) * 100;
+  probabilities.first_half_goal = Number(firstHalfGoalProbability.toFixed(1));
+  probabilities.first_half_no_goal = Number((100 - firstHalfGoalProbability).toFixed(1));
+  let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
     expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorze AI gol modeli; %70 bu sezon takım performansı + %30 bu sezon lig ortalaması. Sağlayıcı xG verisi değildir." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
