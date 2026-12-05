@@ -270,7 +270,13 @@ Deno.serve(async (req: Request) => {
   const calibrate = (market: string, selections: string[], current: number[]) => {
     const rows = learningRows.filter(r => r.market === market && selections.includes(r.selection));
     const matchIds = new Set(rows.map(r => r.match_id));
-    const misses = rows.filter(r => r.result === "lost");
+    const topByMatch = new Map<string, any>();
+    for (const row of rows) {
+      const key = row.match_id;
+      const existing = topByMatch.get(key);
+      if (!existing || Number(row.probability) > Number(existing.probability)) topByMatch.set(key, row);
+    }
+    const misses = [...topByMatch.values()].filter(r => r.result === "lost");
     const reasonCounts: Record<string, number> = {};
     for (const row of misses) {
       const reason = row.review_reason || "unclassified_miss";
