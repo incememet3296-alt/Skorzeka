@@ -1,0 +1,9 @@
+{
+  "appId": "com.skorzeai.app",
+  "appName": "SKORZE AI",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false
+  }
+}
