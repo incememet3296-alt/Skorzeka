@@ -123,7 +123,7 @@ Deno.serve(async (req: Request) => {
         competition: "Premier League",
         minutes: Number(e.minutes || 0),
         starts: Number(e.starts || 0),
-        appearances: Number(e.minutes || 0) > 0 ? Number(e.starts || 0) + Number(e.substitute_appearances || 0) : 0,
+        appearances: null,
         goals: Number(e.goals_scored || 0),
         assists: Number(e.assists || 0),
         expected_goals: e.expected_goals == null ? null : Number(e.expected_goals),
@@ -139,7 +139,7 @@ Deno.serve(async (req: Request) => {
           bps: Number(e.bps || 0),
           selected_by_percent: e.selected_by_percent ?? null,
           chance_of_playing_next_round: e.chance_of_playing_next_round ?? null,
-          source_note: "FPL current-season aggregate; appearance count is an estimate from starts/substitute appearances when available.",
+          source_note: "FPL current-season aggregate; appearances omitted because the bootstrap feed does not provide a reliable total.",
         },
         updated_at: now,
       }];
