@@ -111,7 +111,7 @@ Deno.serve(async (req: Request) => {
     // FPL's numeric team IDs are stored on each player by the season sync.
     // Map those IDs directly to the canonical internal team IDs resolved by player sync.
     const { data: mappedPlayers, error: mappedPlayersError } = await db.from("players")
-      .select("team_id,raw_payload").eq("provider", "fpl");
+      .select("team_id,team_name,raw_payload").eq("provider", "fpl");
     if (mappedPlayersError) throw mappedPlayersError;
     const internalIdsByFplTeam = new Map<number,Set<string>>();
     for (const player of mappedPlayers || []) {
@@ -124,6 +124,15 @@ Deno.serve(async (req: Request) => {
     for (const [fplTeamId, ids] of internalIdsByFplTeam) {
       if (ids.size === 1) fplTeamToInternal.set(fplTeamId, [...ids][0]);
       else throw new Error("Ambiguous canonical internal team ID for FPL team ID: " + fplTeamId);
+    }
+    // Compatibility fallback until the next daily season sync has written numeric FPL team IDs.
+    const fallbackTeamIdsByName = new Map<string,string>();
+    for (const player of mappedPlayers || []) {
+      if (!player.team_name || !player.team_id) continue;
+      const key = norm(player.team_name);
+      const existing = fallbackTeamIdsByName.get(key);
+      if (existing && existing !== player.team_id) throw new Error("Ambiguous fallback team name: " + key);
+      fallbackTeamIdsByName.set(key, player.team_id);
     }
     const { data: leagueRows, error: leagueError } = await db.from("leagues")
       .select("id,name,country").eq("name", "Premier League").eq("country", "İngiltere").limit(2);
@@ -140,9 +149,17 @@ Deno.serve(async (req: Request) => {
       if (!page.data || page.data.length < 1000) break;
     }
     const fplTeamMap = new Map<number,string>();
-    const fplToInternal = new Map<number,string>(fplTeamToInternal);
+    const fplToInternal = new Map<number,string>();
+    let fplTeamIdsFallback = 0;
     for (const team of bootstrap.teams) {
-      fplTeamMap.set(Number(team.id), String(team.name || team.short_name || ""));
+      const id = Number(team.id);
+      const name = String(team.name || team.short_name || "");
+      fplTeamMap.set(id, name);
+      const internalId = fplTeamToInternal.get(id) || fallbackTeamIdsByName.get(norm(name));
+      if (internalId) {
+        fplToInternal.set(id, internalId);
+        if (!fplTeamToInternal.has(id)) fplTeamIdsFallback++;
+      }
     }
     const matchesByPair = new Map<string,any[]>();
     for (const match of matchRows) {
@@ -264,6 +281,7 @@ Deno.serve(async (req: Request) => {
       rows_linked_to_matches: linkedRows,
       rows_without_internal_match_link: records.length - linkedRows,
       fpl_team_ids_mapped: fplTeamToInternal.size,
+      fpl_team_ids_fallback: fplTeamIdsFallback,
       cycle_complete: cycleComplete,
       cycle_completed_at: cycleComplete ? nowIso : (statusRow?.coverage?.cycle_completed_at || null),
       last_batch_at: nowIso,
