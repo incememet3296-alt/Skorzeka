@@ -58,7 +58,7 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 - Oyuncu profilleri `players`, sezon toplamları `player_season_stats`, maç bazlı gelecekteki kayıtlar `player_match_stats`, kaynak sağlığı `player_source_status` tablolarında tutulur.
 - Fonksiyon yalnızca yönetici oturumu veya doğrulanmış mevcut cron sırrıyla çalışır. Sağlayıcı anahtarı gerekmez; istek sunucudan yapılır.
 - İlk sürüm yalnızca İngiltere Premier League kapsamındadır. FPL verisi diğer liglerin oyuncularına genellenmez. Takım eşleştirmesi bulunamazsa oyuncu kaydı korunur ancak `team_id` boş kalır.
-- Senkronizasyon fonksiyonu yayımlandı; henüz zamanlanmış otomatik çalıştırma ve ilk başarılı veri çekimi doğrulanmadı. Yönetici/cron çağrısı ve gerçek veri sayımları doğrulanmadan bu özellik canlı veri topluyor kabul edilmemelidir.
+- Senkronizasyon fonksiyonu yayımlandı ve mevcut Supabase cron altyapısında her gün 02:45 UTC (Türkiye saatiyle 05:45) çalışacak etkin görev doğrulandı. İlk canlı senkronizasyon başarılı: 2026-27 sezonu için 677 oyuncu ve 677 sezon istatistiği kaydedildi; takım eşleşmeyen oyuncu sayısı 0. Bu, yalnızca ilk veri çekiminin başarılı olduğunu gösterir; sonraki zamanlanmış çalıştırmalar ayrıca izlenmelidir.
 - Oyuncu verileri şimdilik veri katmanına alınır; maç olasılıklarına otomatik ağırlık verilmez. Etki, yeterli tarihsel örnek ve kronolojik geriye dönük testle kalibre edilmeden mevcut Poisson + Dixon–Coles motoruna eklenmeyecektir.
 - FPL kaynağının ücretsiz erişimi ticari kullanım iznini tek başına kanıtlamaz; gelir getirici kullanımdan önce ilgili kullanım koşulları kontrol edilmelidir.
 
