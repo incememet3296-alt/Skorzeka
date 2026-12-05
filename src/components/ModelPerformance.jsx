@@ -71,14 +71,21 @@ export default function ModelPerformance({ isAdmin = false }) {
           matchIds.push(...(result.data || []).map(match => match.id));
         }
         const earliestStart = seasonRanges.length ? seasonRanges.map(range => range.start).sort()[0] : new Date().toISOString();
+        const { data: currentRuns, error: runError } = matchIds.length
+          ? await supabase.from("analysis_runs").select("id")
+              .eq("model_name", "SKORZE AI Season Poisson-DC v2 (70/30)")
+              .in("match_id", matchIds).eq("status", "completed")
+          : { data: [], error: null };
+        if (runError) throw runError;
+        const runIds = (currentRuns || []).map(run => run.id);
         const [predictionResult, failureResult] = await Promise.all([
-          matchIds.length
+          runIds.length
             ? supabase.from("predictions").select("analysis_run_id,market,selection,probability,result,created_at")
-                .in("match_id", matchIds).not("result", "is", null)
+                .in("analysis_run_id", runIds).not("result", "is", null)
                 .order("created_at", { ascending: false }).limit(5000)
             : Promise.resolve({ data: [], error: null }),
           supabase.from("prediction_failure_reports")
-            .select("prediction_id,league_id,home_team,away_team,kickoff_at,market,selection,probability,review_reason,review_details")
+            .select("prediction_id,league_id,home_team,away_team,kickoff_at,market,selection,probability,review_reason,review_details,model_name")
             .gte("kickoff_at", earliestStart).lt("kickoff_at", new Date().toISOString())
             .order("kickoff_at", { ascending: false }).limit(100)
         ]);
@@ -154,7 +161,7 @@ export default function ModelPerformance({ isAdmin = false }) {
     <section className="surface mp-surface">
       <div className="mp-section-title"><div><span className="eyebrow">TAHMİN HATA RAPORU</span><h2>Başarısız tahminler ve nedenleri</h2><p>Yalnızca bu sezonun tamamlanan maçları gösterilir. Hatalar, yeterli örneklem oluştuğunda sonraki analizlerin olasılık kalibrasyonunda kullanılır.</p></div><span className="mp-sample">{failures.length} hata</span></div>
       {failures.length ? <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Karşılaşma</th><th>Pazar / seçim</th><th>Olasılık</th><th>Gerçek skor</th><th>Hata nedeni</th></tr></thead><tbody>
-        {failures.map(item=><tr key={item.prediction_id}><td>{item.home_team} – {item.away_team}<small>{new Date(item.kickoff_at).toLocaleDateString("tr-TR")}</small></td><td>{marketName(item.market)} · {item.selection}</td><td>%{item.probability}</td><td>{item.review_details?.actual_score || "—"}</td><td>{item.review_details?.explanation || reasonName(item.review_reason)}</td></tr>)}
+        {failures.map(item=><tr key={item.prediction_id}><td>{item.home_team} – {item.away_team}<small>{new Date(item.kickoff_at).toLocaleDateString("tr-TR")}</small></td><td>{marketName(item.market)} · {item.selection}</td><td>%{item.probability}</td><td>{item.review_details?.actual_score || "—"}</td><td>{item.review_details?.explanation || reasonName(item.review_reason)}<small>{item.model_name === "SKORZE AI Season Poisson-DC v2 (70/30)" ? "Güncel model" : "Önceki model · öğrenme verisi"}</small></td></tr>)}
       </tbody></table></div> : <div className="mp-empty"><ShieldCheck size={24}/><b>Bu sezon için hata raporu yok</b><p>Maçlar tamamlanıp sonuçlar senkronize edildikçe başarısız tahminler burada nedenleriyle listelenecek.</p></div>}
     </section>
     <div className="mp-principles"><div><Activity/><b>Kronolojik test</b><small>Gelecekteki sonuçlar geçmiş tahminlere karıştırılmaz.</small></div><div><Gauge/><b>Olasılık kalibrasyonu</b><small>%70 denilen olayların uzun vadede yaklaşık %70 gerçekleşmesi hedeflenir.</small></div><div><ShieldCheck/><b>Şeffaf örneklem</b><small>Örneklem sayısı artmadan yüksek başarı iddiası gösterilmez.</small></div></div>
