@@ -45,7 +45,7 @@ export default function PostMatchReview() {
       const [teamRes, leagueRes, predictionRes, eventRes] = await Promise.all([
         teamIds.length ? supabase.from("teams").select("id,name").in("id",teamIds) : Promise.resolve({data:[],error:null}),
         leagueIds.length ? supabase.from("leagues").select("id,name").in("id",leagueIds) : Promise.resolve({data:[],error:null}),
-        latestRows.length ? supabase.from("predictions").select("match_id,analysis_run_id,market,selection,probability,result,review_reason,review_details,created_at,analysis_runs!inner(model_name)").in("match_id",latestRows.map(m=>m.id)).eq("analysis_runs.model_name","SKORZE AI Season Poisson-DC v2 (70/30)").order("created_at",{ascending:false}) : Promise.resolve({data:[],error:null}),
+        latestRows.length ? supabase.from("predictions").select("match_id,analysis_run_id,market,selection,probability,result,review_reason,review_details,created_at,analysis_runs!inner(model_name)").in("match_id",latestRows.map(m=>m.id)).eq("analysis_runs.model_name","SKORZE AI Season Poisson-DC v3 (adaptive)").order("created_at",{ascending:false}) : Promise.resolve({data:[],error:null}),
         latestRows.length ? supabase.from("match_events").select("match_id,event_type,minute,details").in("match_id",latestRows.map(m=>m.id)).order("minute",{ascending:true}) : Promise.resolve({data:[],error:null})
       ]);
       if (teamRes.error) throw teamRes.error;
