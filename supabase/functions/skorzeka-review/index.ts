@@ -7,7 +7,7 @@ const cors = {
   "Content-Type": "application/json"
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
-const MODEL_NAMES = ["SKORZE AI Season Poisson-DC v3 (adaptive)", "SKORZE AI Time-Weighted Dixon-Coles v4", "SKORZE AI Current-Season Adaptive Dixon-Coles v5"];
+const MODEL_NAMES = ["SKORZE AI Season Poisson-DC v3 (adaptive)", "SKORZE AI Time-Weighted Dixon-Coles v4", "SKORZE AI Current-Season Adaptive Dixon-Coles v5", "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic"];
 const chunks = <T,>(items: T[], size: number) => {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
