@@ -105,7 +105,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         }
         const earliestStart = seasonRanges.length ? seasonRanges.map(range => range.start).sort()[0] : new Date().toISOString();
         const { data: currentRuns, error: runError } = matchIds.length
-          ? await supabase.from("analysis_runs").select("id")
+          ? await supabase.from("analysis_runs").select("id,match_id,created_at")
               .eq("model_name", "SKORZE AI Time-Weighted Dixon-Coles v4")
               .in("match_id", matchIds).eq("status", "completed").order("created_at", { ascending: false })
           : { data: [], error: null };
