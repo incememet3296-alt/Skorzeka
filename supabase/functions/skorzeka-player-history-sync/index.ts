@@ -198,7 +198,7 @@ Deno.serve(async (req: Request) => {
           stats: {
             fixture_id: fixtureId,
             round: item.round ?? null,
-            was_home: item.was_home ?? fixture?.team_h === Number(item.opponent_team),
+            was_home: item.was_home ?? (fixture ? fixture.team_h !== Number(item.opponent_team) : null),
             opponent_team: item.opponent_team ?? null,
             expected_goals: item.expected_goals == null ? null : Number(item.expected_goals),
             expected_assists: item.expected_assists == null ? null : Number(item.expected_assists),
