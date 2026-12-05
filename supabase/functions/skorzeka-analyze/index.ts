@@ -65,7 +65,7 @@ Deno.serve(async (req: Request) => {
   const { data: leagueInfo, error: leagueInfoError } = await db.from("leagues").select("name,season").eq("id", match.league_id).maybeSingle();
   if (leagueInfoError || !leagueInfo) return json({ error: "Lig/sezon bilgisi alınamadı." }, 500);
   const seasonText = String(leagueInfo.season || new Date(match.kickoff_at).getUTCFullYear());
-  const seasonMatch = seasonText.match(/(20\\d{2})/);
+  const seasonMatch = seasonText.match(/(20\d{2})/);
   const seasonYear = seasonMatch ? Number(seasonMatch[1]) : new Date(match.kickoff_at).getUTCFullYear();
   const seasonStart = new Date(Date.UTC(seasonYear, 6, 1));
   const seasonEnd = new Date(Date.UTC(seasonYear + 1, 6, 1));
@@ -220,10 +220,29 @@ Deno.serve(async (req: Request) => {
   const scores: any[] = [];
   for (let hg = 0; hg <= 7; hg++) for (let ag = 0; ag <= 7; ag++) scores.push({ score: hg + "-" + ag, probability: Number((matrix[hg][ag] / total * 100).toFixed(2)) });
   scores.sort((x,y) => y.probability - x.probability);
-  const dataCoverage = Math.round(Math.min(100,
-    (homeHistory.length ? 25 : 0) + (awayHistory.length ? 25 : 0) +
-    Math.min(baselineRows.length, 100) * 0.5
+  const homeSampleCoverage = Math.min(homeHistory.length / 12, 1);
+  const awaySampleCoverage = Math.min(awayHistory.length / 12, 1);
+  const leagueSampleCoverage = Math.min(baselineRows.length / 50, 1);
+  const homeStatsCoverage = Math.min(homeMatchStats.matches_with_statistics / 6, 1);
+  const awayStatsCoverage = Math.min(awayMatchStats.matches_with_statistics / 6, 1);
+  // Coverage is a transparent input-availability score, never a prediction-confidence percentage.
+  const dataCoverage = Math.round(100 * (
+    0.30 * homeSampleCoverage +
+    0.30 * awaySampleCoverage +
+    0.25 * leagueSampleCoverage +
+    0.075 * homeStatsCoverage +
+    0.075 * awayStatsCoverage
   ));
+  const dataCoverageDetails = {
+    home_completed_matches: homeHistory.length,
+    away_completed_matches: awayHistory.length,
+    target_team_matches: 12,
+    league_completed_matches: baselineRows.length,
+    target_league_matches: 50,
+    home_matches_with_statistics: homeMatchStats.matches_with_statistics,
+    away_matches_with_statistics: awayMatchStats.matches_with_statistics,
+    note: "Veri kapsamı yalnızca mevcut veri miktarını gösterir; tahminin doğru çıkma olasılığı veya güven puanı değildir."
+  };
   const confidence = null; // No calibrated confidence claim until this season's outcomes validate it.
   let summary = homeTeam.name + " - " + awayTeam.name + ": 1 " + probabilities.home_win + "%, X " + probabilities.draw + "%, 2 " + probabilities.away_win + "%.";
   const metrics = {
@@ -242,6 +261,7 @@ Deno.serve(async (req: Request) => {
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
+    data_coverage_details: dataCoverageDetails,
     model_weights: { team_performance: 0.7, current_season_league_average: 0.3 },
     model_note: "Poisson + Dixon–Coles. Takım performansı bu sezon oynanan tüm organizasyonlardaki tamamlanmış maçlardan (%70), lig ortalaması analiz edilen organizasyonun bu sezon maçlarından (%30) hesaplanır. Geçmiş sezon ve canlı maç verisi kullanılmaz."
   };
@@ -250,7 +270,7 @@ Deno.serve(async (req: Request) => {
   let learningRows: any[] = [];
   if (priorMatchIds.length) {
     const { data: prior, error: learningError } = await db.from("predictions")
-      .select("match_id,market,selection,result,probability,review_reason,created_at")
+      .select("match_id,analysis_run_id,market,selection,result,probability,review_reason,created_at")
       .in("match_id", priorMatchIds).not("result", "is", null)
       .order("created_at", { ascending: false }).limit(3000);
     if (learningError) return json({ error: "Bu sezonun tahmin değerlendirmeleri alınamadı: " + learningError.message }, 500);
