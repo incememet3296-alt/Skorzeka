@@ -55,8 +55,8 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 
 - **Poisson:** Gol sayısı ve skor olasılık dağılımı.
 - **Dixon–Coles:** Düşük skorlu maçlarda bağımlılık düzeltmesi.
-- **Takım performansı ağırlığı:** Bu sezonun aynı ligindeki tamamlanmış maçlardan hesaplanan takım hücum/savunma performansı %70 ağırlık alır.
-- **Lig ortalaması ağırlığı:** Aynı ligin yalnızca bu sezon tamamlanmış maçlarından hesaplanan ev/deplasman gol ortalamaları %30 ağırlık alır.
+- **Takım performansı ağırlığı:** Takımın bu sezon farklı organizasyonlarda oynadığı tamamlanmış maçlardan hesaplanan hücum/savunma performansı %70 ağırlık alır.
+- **Lig ortalaması ağırlığı:** Analiz edilen organizasyonun yalnızca bu sezon tamamlanmış maçlarından hesaplanan ev/deplasman gol ortalamaları %30 ağırlık alır.
 - **Tek skor dağılımı:** 1X2, 2,5 gol alt/üst ve karşılıklı gol olasılıkları aynı Poisson + Dixon–Coles skor matrisinden çıkarılır.
 - **Model gol tahmini:** Gösterilen gol beklentisi takım geçmişi ve lig ortalamalarından türetilir; sağlayıcı xG verisi değildir.
 - **Maç bağlamı:** Dinlenme günleri, son 14/30 gündeki maç yoğunluğu ve son beş karşılaşmanın ikili rekabet özeti raporlanır. Bu bağlam verileri yeterli geriye dönük test yapılana kadar olasılıklara ağırlık olarak eklenmez.
