@@ -37,7 +37,6 @@ export default function ModelPerformance({ isAdmin = false }) {
   const [backtestError, setBacktestError] = useState("");
   const [failures, setFailures] = useState([]);
   const [learning, setLearning] = useState([]);
-  const [runtimeConfig, setRuntimeConfig] = useState(null);
 
   const runBacktest = async () => {
     setBacktestLoading(true); setBacktestError("");
@@ -112,7 +111,7 @@ export default function ModelPerformance({ isAdmin = false }) {
           : { data: [], error: null };
         if (runError) throw runError;
         const runIds = (currentRuns || []).map(run => run.id);
-        const [predictionResult, failureResult, learningResult, runtimeResult] = await Promise.all([
+        const [predictionResult, failureResult, learningResult] = await Promise.all([
           runIds.length
             ? supabase.from("predictions").select("analysis_run_id,market,selection,probability,result,created_at")
                 .in("analysis_run_id", runIds).not("result", "is", null)
@@ -126,14 +125,11 @@ export default function ModelPerformance({ isAdmin = false }) {
           isAdmin
             ? supabase.from("model_learning_snapshots").select("*").eq("model_name", "SKORZE AI Time-Weighted Dixon-Coles v4").order("evaluated_at", { ascending: false }).limit(20)
             : Promise.resolve({ data: [], error: null }),
-          isAdmin
-            ? supabase.from("model_runtime_config").select("*").eq("model_name", "SKORZE AI Season Poisson-DC v3 (adaptive)").maybeSingle()
-            : Promise.resolve({ data: null, error: null })
+          Promise.resolve({ data: null, error: null })
         ]);
         if (predictionResult.error) throw predictionResult.error;
         if (failureResult.error) throw failureResult.error;
         if (learningResult.error) throw learningResult.error;
-        if (runtimeResult.error) throw runtimeResult.error;
         const seasonStartByLeague = new Map(seasonRanges.map(range => [range.id, range]));
         const currentFailures = (failureResult.data || []).filter(item => {
           const range = seasonStartByLeague.get(item.league_id);
@@ -144,7 +140,6 @@ export default function ModelPerformance({ isAdmin = false }) {
         setRows(predictionResult.data || []);
         setFailures(currentFailures);
         setLearning(learningResult.data || []);
-        setRuntimeConfig(runtimeResult.data || null);
       } catch (e) {
         if (active) setError(e.message || "Bu sezonun model verileri alınamadı.");
       } finally {
