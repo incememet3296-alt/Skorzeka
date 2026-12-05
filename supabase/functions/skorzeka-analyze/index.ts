@@ -9,6 +9,7 @@ const cors = {
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 function poisson(lambda: number, k: number): number {
   let fact = 1;
