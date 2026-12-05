@@ -216,7 +216,7 @@ Deno.serve(async (req: Request) => {
   const historyMatchIds = [...new Set([...homeHistory, ...awayHistory].map(m => m.id))];
   const { data: statsRows, error: statsError } = historyMatchIds.length
     ? await db.from("match_statistics").select("match_id,team_id,stats")
-        .in("match_id", historyMatchIds).in("team_id", [match.home_team_id, match.away_team_id])
+        .in("match_id", historyMatchIds)
     : { data: [], error: null };
   if (statsError) return json({ error: "Takım istatistikleri alınamadı: " + statsError.message }, 500);
   const summarizeStats = (teamId: string) => {
@@ -238,6 +238,29 @@ Deno.serve(async (req: Request) => {
   };
   const homeMatchStats = summarizeStats(match.home_team_id);
   const awayMatchStats = summarizeStats(match.away_team_id);
+  const historyById = new Map([...homeHistory, ...awayHistory].map((m: any) => [m.id, m]));
+  const halftimeRowsByMatch = new Map<string, any[]>();
+  for (const row of statsRows || []) {
+    if (!halftimeRowsByMatch.has(row.match_id)) halftimeRowsByMatch.set(row.match_id, []);
+    halftimeRowsByMatch.get(row.match_id)!.push(row);
+  }
+  let halftimeWeighted = 0, halftimeWeightSum = 0, halftimeSamples = 0;
+  for (const [matchId, rows] of halftimeRowsByMatch) {
+    const historyMatch: any = historyById.get(matchId);
+    const uniqueTeams = new Set(rows.map((row: any) => row.team_id));
+    if (!historyMatch || uniqueTeams.size < 2 || rows.length < 2) continue;
+    const halftimeTotal = rows.reduce((sum: number, row: any) => sum + Number(row.stats?.halftime_goals || 0), 0);
+    const fullTimeTotal = Number(historyMatch.home_score) + Number(historyMatch.away_score);
+    if (!Number.isFinite(halftimeTotal) || fullTimeTotal <= 0) continue;
+    const days = Math.max(0, (targetKickoffMs - new Date(historyMatch.kickoff_at).getTime()) / 86400000);
+    const weight = Math.pow(0.5, days / 210);
+    halftimeWeighted += (halftimeTotal / fullTimeTotal) * weight;
+    halftimeWeightSum += weight;
+    halftimeSamples++;
+  }
+  const empiricalFirstHalfShare = halftimeWeightSum ? halftimeWeighted / halftimeWeightSum : 0.45;
+  const halftimeReliability = halftimeSamples / (halftimeSamples + 12);
+  const firstHalfGoalShare = Math.max(0.30, Math.min(0.60, 0.45 * (1 - halftimeReliability) + empiricalFirstHalfShare * halftimeReliability));
   let homeAvailability: any[] = [], awayAvailability: any[] = [];
   const availabilitySupported = String(leagueInfo?.name || "").toLowerCase().includes("premier");
   if (availabilitySupported) {
@@ -324,8 +347,8 @@ Deno.serve(async (req: Request) => {
   const confidence = null; // No calibrated confidence claim until this season's outcomes validate it.
   const expectedHomeGoals = teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome;
   const expectedAwayGoals = teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway;
-  // First-half scoring estimate: 45% of expected full-time goals, independently modeled.
-  const firstHalfGoalProbability = (1 - Math.exp(-0.45 * (expectedHomeGoals + expectedAwayGoals))) * 100;
+  // Estimate the first-half share from recent halftime scores, shrinking sparse samples toward a neutral prior.
+  const firstHalfGoalProbability = (1 - Math.exp(-firstHalfGoalShare * (expectedHomeGoals + expectedAwayGoals))) * 100;
   probabilities.first_half_goal = Number(firstHalfGoalProbability.toFixed(1));
   probabilities.first_half_no_goal = Number((100 - firstHalfGoalProbability).toFixed(1));
 
@@ -378,6 +401,7 @@ Deno.serve(async (req: Request) => {
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     data_coverage_details: dataCoverageDetails,
+    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, note: "İlk yarı gol oranı, iki takımın kayıtlı geçmiş maçlarındaki devre skorlarından tahmin edilir; yeterli veri yoksa %45 nötr öncül kullanılır." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
     model_note: "Zaman ağırlıklı Dixon–Coles v4: aynı organizasyonun son üç yıla kadar maçlarından hücum ve savunma gücü ayrı ayrı öğrenilir; 210 günlük yarı ömür ve küçük örneklem daraltması kullanılır. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
