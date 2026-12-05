@@ -41,12 +41,16 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const from = mode === "prematch" ? week.start : new Date(now);
     const to = mode === "prematch" ? week.end : new Date(now);
     if (mode !== "prematch") { from.setDate(from.getDate() - 180); to.setDate(to.getDate() + 45); }
-    const { data, error: matchError } = await supabase.from("matches")
-      .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,minute,external_id,source_payload")
-      .gte("kickoff_at", from.toISOString()).lte("kickoff_at", to.toISOString())
-      .order("kickoff_at", { ascending: true }).limit(500);
+    // Supabase satır sınırına takılmamak için maçları 1000'lik sayfalarla çek.
+    const matchPages = await Promise.all([0, 1000, 2000].map(offset =>
+      supabase.from("matches")
+        .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,minute,external_id,source_payload")
+        .gte("kickoff_at", from.toISOString()).lte("kickoff_at", to.toISOString())
+        .order("kickoff_at", { ascending: true }).range(offset, offset + 999)
+    ));
+    const matchError = matchPages.find(page => page.error)?.error;
     if (matchError) throw matchError;
-    const allRows = data || [];
+    const allRows = matchPages.flatMap(page => page.data || []);
     const { data: userData } = await supabase.auth.getUser();
     const favoriteResult = userData?.user?.id
       ? await supabase.from("user_favorites").select("match_id").eq("user_id", userData.user.id)
