@@ -19,19 +19,33 @@ export default function PostMatchReview() {
   useEffect(() => {
     let active = true;
     async function load() {
-      const { data: matches, error: matchError } = await supabase.from("matches")
+      const { data: activeLeagues, error: leagueError } = await supabase.from("leagues")
+        .select("id,season,name").eq("is_active",true);
+      if (leagueError) throw leagueError;
+      const seasonRanges = (activeLeagues || []).map(league => {
+        const match = String(league.season || new Date().getUTCFullYear()).match(/(20\d{2})/);
+        const year = match ? Number(match[1]) : new Date().getUTCFullYear();
+        return { id: league.id, start: new Date(Date.UTC(year,6,1)).toISOString(), end: new Date(Date.UTC(year+1,6,1)).toISOString() };
+      });
+      const matchResults = await Promise.all(seasonRanges.map(range => supabase.from("matches")
         .select("id,home_team_id,away_team_id,kickoff_at,home_score,away_score,league_id")
-        .eq("status","finished").not("home_score","is",null).not("away_score","is",null)
-        .order("kickoff_at",{ascending:false}).limit(100);
-      if (matchError) throw matchError;
-      const rows = matches || [];
+        .eq("league_id",range.id).eq("status","finished").not("home_score","is",null).not("away_score","is",null)
+        .gte("kickoff_at",range.start).lt("kickoff_at",range.end)
+        .order("kickoff_at",{ascending:false}).limit(300)));
+      const rows = [];
+      for (const result of matchResults) {
+        if (result.error) throw result.error;
+        rows.push(...(result.data || []));
+      }
+      rows.sort((a,b)=>new Date(b.kickoff_at)-new Date(a.kickoff_at));
+      const latestRows = rows.slice(0,100);
       const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id,m.away_team_id]))];
       const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
       const [teamRes, leagueRes, predictionRes, eventRes] = await Promise.all([
         teamIds.length ? supabase.from("teams").select("id,name").in("id",teamIds) : Promise.resolve({data:[],error:null}),
         leagueIds.length ? supabase.from("leagues").select("id,name").in("id",leagueIds) : Promise.resolve({data:[],error:null}),
-        rows.length ? supabase.from("predictions").select("match_id,analysis_run_id,market,selection,probability,result,created_at").in("match_id",rows.map(m=>m.id)).order("created_at",{ascending:false}) : Promise.resolve({data:[],error:null}),
-        rows.length ? supabase.from("match_events").select("match_id,event_type,minute,details").in("match_id",rows.map(m=>m.id)).order("minute",{ascending:true}) : Promise.resolve({data:[],error:null})
+        latestRows.length ? supabase.from("predictions").select("match_id,analysis_run_id,market,selection,probability,result,review_reason,review_details,created_at").in("match_id",latestRows.map(m=>m.id)).order("created_at",{ascending:false}) : Promise.resolve({data:[],error:null}),
+        latestRows.length ? supabase.from("match_events").select("match_id,event_type,minute,details").in("match_id",latestRows.map(m=>m.id)).order("minute",{ascending:true}) : Promise.resolve({data:[],error:null})
       ]);
       if (teamRes.error) throw teamRes.error;
       if (leagueRes.error) throw leagueRes.error;
@@ -51,7 +65,7 @@ export default function PostMatchReview() {
         if (!runs.has(p.analysis_run_id)) runs.set(p.analysis_run_id,[]);
         runs.get(p.analysis_run_id).push(p);
       }
-      const result = rows.map(m => {
+      const result = latestRows.map(m => {
         const runs = byMatch.get(m.id);
         const latest = runs ? [...runs.values()][0] : [];
         const oneXTwo = latest.filter(p=>p.market==="1x2");
@@ -61,7 +75,7 @@ export default function PostMatchReview() {
           if (!group.length || group.some(p=>!p.result)) return null;
           const top = [...group].sort((a,b)=>Number(b.probability)-Number(a.probability))[0];
           const actual = group.find(p=>p.result==="won");
-          return actual ? { predicted:top.selection, actual:actual.selection, probability:Number(top.probability), correct:top.selection===actual.selection } : null;
+          return actual ? { predicted:top.selection, actual:actual.selection, probability:Number(top.probability), correct:top.selection===actual.selection, reason:top.review_details?.explanation || null } : null;
         };
         return {
           ...m, home:teams.get(m.home_team_id)||"Ev sahibi", away:teams.get(m.away_team_id)||"Deplasman",
@@ -92,6 +106,7 @@ export default function PostMatchReview() {
         <div className="pr-score-row"><b>{match.home}</b><strong>{match.home_score} : {match.away_score}</strong><b>{match.away}</b></div>
         {match.resultOneXTwo ? <div className="pr-evaluation">
           <div className="pr-eval-row"><span>1X2 tahmini</span><b>{pickName("1x2",match.resultOneXTwo.predicted)} · %{match.resultOneXTwo.probability}</b><em className={match.resultOneXTwo.correct?"correct":"wrong"}>{match.resultOneXTwo.correct?<CheckCircle2 size={13}/>:<XCircle size={13}/>} {match.resultOneXTwo.correct?"Doğru":"Yanlış"}</em></div>
+          {!match.resultOneXTwo.correct && match.resultOneXTwo.reason && <small>{match.resultOneXTwo.reason}</small>}
           {match.resultTotal && <div className="pr-eval-row"><span>Gol tahmini</span><b>{pickName("total_goals",match.resultTotal.predicted)}</b><em className={match.resultTotal.correct?"correct":"wrong"}>{match.resultTotal.correct?"Doğru":"Yanlış"}</em></div>}
           {match.resultBtts && <div className="pr-eval-row"><span>KG tahmini</span><b>{pickName("btts",match.resultBtts.predicted)}</b><em className={match.resultBtts.correct?"correct":"wrong"}>{match.resultBtts.correct?"Doğru":"Yanlış"}</em></div>}
         </div> : <div className="pr-no-prediction"><BarChart3 size={14}/> Bu maç için önceden kaydedilmiş tahmin yok.</div>}
