@@ -37,9 +37,10 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     setError("");
     const now = new Date();
     const week = getCurrentWeekRange(now);
+    // Maç Merkezi geçmiş sonuçları da göstermeli; analiz ekranı ise yalnızca bu haftanın fikstürünü kullanır.
     const from = mode === "prematch" ? week.start : new Date(now);
     const to = mode === "prematch" ? week.end : new Date(now);
-    if (mode !== "prematch") { from.setDate(from.getDate() - 45); to.setDate(to.getDate() + 45); }
+    if (mode !== "prematch") { from.setDate(from.getDate() - 180); to.setDate(to.getDate() + 45); }
     const { data, error: matchError } = await supabase.from("matches")
       .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,minute,external_id,source_payload")
       .gte("kickoff_at", from.toISOString()).lte("kickoff_at", to.toISOString())
@@ -59,7 +60,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const [teamResult, leagueResult, analysisResult, syncResult] = await Promise.all([
       teamIds.length ? supabase.from("teams").select("id,name,logo_url").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
       leagueIds.length ? supabase.from("leagues").select("id,name,country").in("id", leagueIds) : Promise.resolve({ data: [], error: null }),
-      rows.length ? supabase.from("analysis_runs").select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at").eq("model_name", "SKORZE AI Season Poisson-DC v2 (70/30)").in("match_id", rows.map(m => m.id)).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      rows.length ? supabase.from("analysis_runs").select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at").in("model_name", ["SKORZE AI Season Poisson-DC v3 (adaptive)", "SKORZE AI Season Poisson-DC v2 (70/30)", "Skorzeka Poisson-DC-Elo v1"]).in("match_id", rows.map(m => m.id)).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
       isAdmin ? supabase.from("data_sync_runs").select("source,status,started_at,finished_at,events_seen,events_inserted,events_updated,error_message").neq("source", "openfoot_live").order("started_at", { ascending: false }).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null })
     ]);
     if (teamResult.error) throw teamResult.error;
@@ -73,7 +74,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     for (const run of analysisResult.data || []) {
       if (!latestReports[run.match_id]) latestReports[run.match_id] = {
         analysis_id: run.id, probabilities: run.probabilities, metrics: run.metrics,
-        confidence: Number(run.confidence), summary: run.summary, created_at: run.created_at
+        confidence: Number(run.confidence), summary: run.summary, created_at: run.created_at, model_name: run.model_name
       };
     }
     setReports(latestReports);
@@ -210,7 +211,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
           <div className="mc-match-main">
             <div className="mc-team"><span className="mc-team-logo">{match.home?.logo_url ? <img src={match.home.logo_url} alt=""/> : (match.home?.name || "?").slice(0,1)}</span><b>{match.home?.name || "Ev sahibi"}</b></div>
             <div className="mc-score">
-              {match.home_score !== null && match.away_score !== null ? <strong>{match.home_score} : {match.away_score}</strong> : <strong className="mc-vs">VS</strong>}
+              {match.home_score !== null && match.away_score !== null ? <><strong>{match.home_score} : {match.away_score}</strong>{isFinishedMatch(match) && <small className="mc-real-result">GERÇEK SONUÇ</small>}</> : <strong className="mc-vs">VS</strong>}
               <small><Clock3 size={12}/>{dateTR(match.kickoff_at)}</small>
               {match.status === "live" && match.minute !== null ? <small>{match.minute}'</small> : null}
             </div>
@@ -225,27 +226,29 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
               </button>
             </div>
           </div>
-          {report && <div className={"mc-report " + (report.error ? "failed" : "")}>
-            {report.error ? <><AlertCircle size={15}/><span>{report.error}</span></> : <>
-              <div className="mc-report-title"><BarChart3 size={15}/><b>Maç analizi</b></div>
+          {(report || isFinishedMatch(match)) && <div className={"mc-report " + (report?.error ? "failed" : "")}>
+            {report?.error ? <><AlertCircle size={15}/><span>{report.error}</span></> : !report ? <><BarChart3 size={15}/><span>Bu maç için kayıtlı SKORZE AI analizi bulunamadı. Gerçek skor yukarıda gösterilmektedir.</span></> : <>
+              <div className="mc-report-title"><BarChart3 size={15}/><b>Maç öncesi SKORZE AI analizi</b><small>{report.model_name || "SKORZE AI"}</small></div>
+              {report.created_at && <small className="mc-analysis-date">Analiz zamanı: {dateTR(report.created_at)}</small>}
               <div className="mc-probs">
-                <div><small>1 · ${match.home?.name}</small><b>%${report.probabilities.home_win}</b></div>
-                <div><small>X · Beraberlik</small><b>%${report.probabilities.draw}</b></div>
-                <div><small>2 · ${match.away?.name}</small><b>%${report.probabilities.away_win}</b></div>
+                <div><small>1 · {match.home?.name}</small><b>%{report.probabilities?.home_win ?? "—"}</b></div>
+                <div><small>X · Beraberlik</small><b>%{report.probabilities?.draw ?? "—"}</b></div>
+                <div><small>2 · {match.away?.name}</small><b>%{report.probabilities?.away_win ?? "—"}</b></div>
               </div>
               <div className="mc-analysis-markets">
-                <div><span>2,5 Gol Üst</span><b>%${report.probabilities.over_2_5}</b></div>
-                <div><span>2,5 Gol Alt</span><b>%${report.probabilities.under_2_5}</b></div>
-                <div><span>İlk yarıda gol</span><b>%${report.probabilities.first_half_goal ?? "—"}</b></div>
-                <div><span>İlk yarı golsüz</span><b>%${report.probabilities.first_half_no_goal ?? "—"}</b></div>
-                <div><span>Karşılıklı gol</span><b>%${report.probabilities.btts_yes}</b></div>
-                <div><span>Model gol beklentisi</span><b>${report.metrics.expected_goals.home} – ${report.metrics.expected_goals.away}</b></div>
+                <div><span>2,5 Gol Üst</span><b>%{report.probabilities?.over_2_5 ?? "—"}</b></div>
+                <div><span>2,5 Gol Alt</span><b>%{report.probabilities?.under_2_5 ?? "—"}</b></div>
+                <div><span>İlk yarıda gol</span><b>%{report.probabilities?.first_half_goal ?? "—"}</b></div>
+                <div><span>İlk yarı golsüz</span><b>%{report.probabilities?.first_half_no_goal ?? "—"}</b></div>
+                <div><span>Karşılıklı gol</span><b>%{report.probabilities?.btts_yes ?? "—"}</b></div>
+                <div><span>Model gol beklentisi</span><b>{report.metrics?.expected_goals?.home ?? "—"} – {report.metrics?.expected_goals?.away ?? "—"}</b></div>
               </div>
               <div className="mc-top-score">
-                <small>EN OLASI TAM SKOR</small>
-                <strong>${report.metrics.top_scores?.[0]?.score?.replace("-", " – ") || "—"}</strong>
-                <span>${report.metrics.top_scores?.[0]?.probability != null ? "%" + report.metrics.top_scores[0].probability : "Olasılık hesaplanamadı"}</span>
+                <small>ANALİZİN EN OLASI TAM SKORU</small>
+                <strong>{report.metrics?.top_scores?.[0]?.score?.replace("-", " – ") || "—"}</strong>
+                <span>{report.metrics?.top_scores?.[0]?.probability != null ? "%" + report.metrics.top_scores[0].probability : "Olasılık hesaplanamadı"}</span>
               </div>
+              {report.summary && <p className="mc-analysis-summary">{report.summary}</p>}
             </>}
           </div>}
         </article>;
