@@ -454,7 +454,7 @@ Deno.serve(async (req: Request) => {
   const baseLambdaAway = clamp(teamStrength.lambdaAway * Math.exp(awaySeasonForm.blend_weight * Math.log(awayFormFactor)), 0.15, 4.5);
   const lambdaHome = clamp(baseLambdaHome * Number(homePlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
   const lambdaAway = clamp(baseLambdaAway * Number(awayPlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
-  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v6 Player Impact";
+  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Form";
   const teamModelWeight = 1;
   const runtimeConfig = { status: "time_decayed_attack_defence", validation_samples: 0, validation_brier: null, baseline_validation_brier: null };
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
@@ -526,7 +526,7 @@ Deno.serve(async (req: Request) => {
   probabilities.first_half_goal = Number(firstHalfGoalProbability.toFixed(1));
   probabilities.first_half_no_goal = Number((100 - firstHalfGoalProbability).toFixed(1));
 
-  // v4 calibration is isolated from all earlier model versions.
+  // v7 calibration is isolated from all earlier model versions.
   const { data: calibrationRows, error: calibrationError } = await db.from("model_learning_snapshots")
     .select("market,selection,calibration_multiplier,sample_count,snapshot_date")
     .eq("model_name", modelName).gte("sample_count", 100).order("snapshot_date", { ascending: false });
@@ -555,7 +555,7 @@ Deno.serve(async (req: Request) => {
     minimum_samples_per_selection: 100,
     available_selection_samples: (calibrationRows || []).map((row: any) => ({ market: row.market, selection: row.selection, sample_count: Number(row.sample_count) })),
     lookup_error: calibrationError?.message || null,
-    note: calibratedMarkets.length ? "Yalnızca v4 modelinin kendi sonuçlanmış tahminleriyle kalibre edildi." : "v4 için yeterli örnek yok; eski model kalibrasyonu kullanılmadı."
+    note: calibratedMarkets.length ? "Yalnızca v7 modelinin kendi sonuçlanmış tahminleriyle kalibre edildi." : "v7 için yeterli örnek yok; eski model kalibrasyonu kullanılmadı."
   };
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
@@ -589,7 +589,7 @@ Deno.serve(async (req: Request) => {
     data_coverage_details: dataCoverageDetails,
     first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, note: "İlk yarı gol oranı, iki takımın kayıtlı geçmiş maçlarındaki devre skorlarından tahmin edilir; yeterli veri yoksa %45 nötr öncül kullanılır." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
-    model_note: "Current-Season Adaptive Dixon–Coles v6 Player Impact: Premier League için güncel sezon oyuncu xG/xA katkısı ve uygunluk bilgisi sınırlı etkiyle eklenir. Son 5 oyuncu görünümü raporda gösterilir ancak doğrulama tamamlanana kadar gol olasılıklarına ağırlık verilmez. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
+    model_note: "Current-Season Adaptive Dixon–Coles v7 Player Form: Premier League oyuncularının güncel sezon xG/xA katkısı ve mevcut son 5 maç xG/xA formu, eksik oyuncuların hücum katkısı payını hesaplamak için kullanılır. Sakatlık/ceza kaynaklı takım gol beklentisi düzeltmesi en fazla %6 ile sınırlandırılır; doğrulanmış ilk 11 yoksa oyuncu yokluğu kesin kabul edilmez. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
   // All displayed markets are derived from the same coherent score distribution.
   // We retain historical miss diagnostics, but do not independently recalibrate markets
