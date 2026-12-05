@@ -107,34 +107,36 @@ Deno.serve(async (req: Request) => {
     ]);
     if (!Array.isArray(bootstrap.teams) || !Array.isArray(fixtures)) throw new Error("FPL fixture/team response schema is invalid.");
 
-    const { data: teams, error: teamsError } = await db.from("teams").select("id,name,short_name");
-    if (teamsError) throw teamsError;
+    // Player sync has already assigned each FPL club to one canonical internal team ID.
+    // Use that mapping to avoid alias collisions such as "Brentford" / "Brentford F.C.".
+    const { data: mappedPlayers, error: mappedPlayersError } = await db.from("players")
+      .select("team_name,team_id").eq("provider", "fpl");
+    if (mappedPlayersError) throw mappedPlayersError;
+    const teamIdsByName = new Map<string,Set<string>>();
+    for (const player of mappedPlayers || []) {
+      if (!player.team_name || !player.team_id) continue;
+      const key = norm(player.team_name);
+      if (!teamIdsByName.has(key)) teamIdsByName.set(key, new Set());
+      teamIdsByName.get(key)!.add(player.team_id);
+    }
+    const internalTeamMap = new Map<string,{id:string;fixtures:number}>();
+    for (const [key, ids] of teamIdsByName) {
+      if (ids.size === 1) internalTeamMap.set(key, { id: [...ids][0], fixtures: 0 });
+      else throw new Error("Ambiguous canonical FPL team mapping: " + key);
+    }
+    const { data: leagueRows, error: leagueError } = await db.from("leagues")
+      .select("id,name,country").eq("name", "Premier League").eq("country", "İngiltere").limit(2);
+    if (leagueError) throw leagueError;
+    if (!leagueRows || leagueRows.length !== 1) throw new Error("Unique English Premier League row could not be resolved.");
 
     const matchRows: any[] = [];
     for (let offset = 0; offset < 20000; offset += 1000) {
       const page = await db.from("matches").select("id,home_team_id,away_team_id,kickoff_at,status")
+        .eq("league_id", leagueRows[0].id)
         .gte("kickoff_at", seasonStart).lte("kickoff_at", nowIso).range(offset, offset + 999);
       if (page.error) throw page.error;
       matchRows.push(...(page.data || []));
       if (!page.data || page.data.length < 1000) break;
-    }
-    const fixtureCounts = new Map<string, number>();
-    for (const match of matchRows) {
-      if (match.home_team_id) fixtureCounts.set(match.home_team_id, (fixtureCounts.get(match.home_team_id) || 0) + 1);
-      if (match.away_team_id) fixtureCounts.set(match.away_team_id, (fixtureCounts.get(match.away_team_id) || 0) + 1);
-    }
-    const internalTeamMap = new Map<string,{id:string;fixtures:number}>();
-    for (const team of teams || []) {
-      const key = norm(team.name || team.short_name || "");
-      if (!key) continue;
-      const count = fixtureCounts.get(team.id) || 0;
-      const current = internalTeamMap.get(key);
-      if (!current || count > current.fixtures) internalTeamMap.set(key, { id: team.id, fixtures: count });
-      if (team.short_name) {
-        const shortKey = norm(team.short_name);
-        const shortCurrent = internalTeamMap.get(shortKey);
-        if (!shortCurrent || count > shortCurrent.fixtures) internalTeamMap.set(shortKey, { id: team.id, fixtures: count });
-      }
     }
     const fplTeamMap = new Map<number,string>();
     const fplToInternal = new Map<number,string>();
@@ -160,13 +162,18 @@ Deno.serve(async (req: Request) => {
       const awayId = fplToInternal.get(Number(fixture.team_a));
       const kickoff = fixture.kickoff_time ? new Date(fixture.kickoff_time).getTime() : NaN;
       if (!homeId || !awayId || !Number.isFinite(kickoff)) continue;
-      const candidates = (matchesByPair.get(homeId + "|" + awayId) || [])
-        .filter((m: any) => m.status === "finished" && Math.abs(new Date(m.kickoff_at).getTime() - kickoff) <= 36 * 3600000)
+      const pairCandidates = matchesByPair.get(homeId + "|" + awayId) || [];
+      const candidates = pairCandidates
+        .filter((m: any) => Math.abs(new Date(m.kickoff_at).getTime() - kickoff) <= 72 * 3600000)
         .sort((a: any,b: any) => Math.abs(new Date(a.kickoff_at).getTime()-kickoff)-Math.abs(new Date(b.kickoff_at).getTime()-kickoff));
-      if (candidates.length === 1 || (candidates.length > 1 &&
-          Math.abs(new Date(candidates[0].kickoff_at).getTime()-kickoff) < Math.abs(new Date(candidates[1].kickoff_at).getTime()-kickoff))) {
-        internalMatchByFixture.set(fixtureId, candidates[0].id);
-      }
+      // FPL fixture.finished plus minutes > 0 proves the player appeared; the internal
+      // match feed may still be marked scheduled while its score/status update is delayed.
+      const uniqueSeasonPair = pairCandidates.length === 1;
+      const clearlyClosest = candidates.length > 1 &&
+        Math.abs(new Date(candidates[0].kickoff_at).getTime()-kickoff) + 6 * 3600000 <
+        Math.abs(new Date(candidates[1].kickoff_at).getTime()-kickoff);
+      if (candidates.length === 1 || clearlyClosest) internalMatchByFixture.set(fixtureId, candidates[0].id);
+      else if (!candidates.length && uniqueSeasonPair) internalMatchByFixture.set(fixtureId, pairCandidates[0].id);
     }
 
     const results: any[] = new Array(batch.length);
