@@ -250,7 +250,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                 <small className="mc-player-note">{report.metrics.player_availability.note}</small>
               </div> : <small className="mc-model-note">Oyuncu eksikleri: bu lig için doğrulanmış ücretsiz veri kaynağı bağlı değil.</small>}
               <div className="mc-top-scores">En olası skorlar: {(report.metrics.top_scores || []).slice(0,3).map(s => s.score + " (%" + s.probability + ")").join(" · ")}</div>
-              <small className="mc-model-note">Poisson + Dixon–Coles + genel Elo. Gol tahmini sağlayıcı xG verisi değildir; tüm olasılıklar aynı skor dağılımından hesaplanır.</small>
+              <small className="mc-model-note">Poisson + Dixon–Coles · %70 bu sezon takım performansı / %30 bu sezon lig ortalaması. Geçmiş sezonlar kullanılmaz. Canlı ve başlamış maçlara analiz yapılmaz.</small>
             </>}
           </div>}
         </article>;
