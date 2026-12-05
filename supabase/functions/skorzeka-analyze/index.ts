@@ -278,19 +278,20 @@ Deno.serve(async (req: Request) => {
     if (availabilityError) return json({ error: "Oyuncu uygunluk verileri alınamadı: " + availabilityError.message }, 500);
     homeAvailability = (availabilityRows || []).filter((row: any) => row.team_id === match.home_team_id);
     awayAvailability = (availabilityRows || []).filter((row: any) => row.team_id === match.away_team_id);
+  }
+  {
+    // Player profiles and season aggregates are read for every league with verified provider data.
 
-    // FPL season data is used only for Premier League fixtures. Absence impact is
-    // deliberately capped and requires measured player xG/xA plus current status.
     const { data: playerRows, error: playerError } = await db.from("players")
       .select("id,external_id,team_id,availability_status,full_name,web_name,position,raw_payload")
-      .eq("provider", "fpl")
+      .in("provider", ["fpl", "openfoot", "api_football"])
       .in("team_id", [match.home_team_id, match.away_team_id]);
     if (playerError) return json({ error: "Oyuncu profilleri alınamadı: " + playerError.message }, 500);
     const playerIds = (playerRows || []).map((p: any) => p.id);
     if (playerIds.length) {
       const { data: playerStats, error: playerStatsError } = await db.from("player_season_stats")
         .select("player_id,minutes,starts,expected_goals,expected_assists,goals,assists")
-        .eq("provider", "fpl").in("player_id", playerIds);
+        .in("provider", ["fpl", "openfoot"]).in("player_id", playerIds);
       if (playerStatsError) return json({ error: "Oyuncu sezon istatistikleri alınamadı: " + playerStatsError.message }, 500);
       const statsByPlayer = new Map((playerStats || []).map((s: any) => [s.player_id, s]));
 
@@ -369,12 +370,17 @@ Deno.serve(async (req: Request) => {
         const rows = (playerRows || []).filter((p: any) => p.team_id === teamId);
         let totalContribution = 0, lostContribution = 0, unavailableCount = 0, contributors = 0;
         let recentFormPlayers = 0, recentFormMultiplierSum = 0;
+        let expectedMetricContributors = 0, goalsAssistsContributors = 0;
         for (const player of rows) {
           const stats: any = statsByPlayer.get(player.id);
           if (!stats || Number(stats.minutes || 0) < 180) continue;
+          const hasExpectedMetrics = stats.expected_goals !== null || stats.expected_assists !== null;
           const xg = Number(stats.expected_goals || 0);
           const xa = Number(stats.expected_assists || 0);
-          const seasonContribution = Math.max(0, xg + 0.6 * xa);
+          const goals = Number(stats.goals || 0);
+          const assists = Number(stats.assists || 0);
+          // If xG/xA are genuinely absent, use actual goal/assist production as a separate, weaker diagnostic signal.
+          const seasonContribution = Math.max(0, hasExpectedMetrics ? xg + 0.6 * xa : goals + 0.6 * assists);
           if (!Number.isFinite(seasonContribution) || seasonContribution <= 0) continue;
           const recentRows = historyByPlayer.get(player.id) || [];
           const validRecent = recentRows.filter((r: any) => r.stats?.expected_goals !== null && r.stats?.expected_goals !== undefined);
@@ -389,6 +395,7 @@ Deno.serve(async (req: Request) => {
             recentFormPlayers++;
             recentFormMultiplierSum += formMultiplier;
           }
+          if (hasExpectedMetrics) expectedMetricContributors++; else goalsAssistsContributors++;
           const contribution = seasonContribution * formMultiplier;
           totalContribution += contribution;
           contributors++;
@@ -404,13 +411,14 @@ Deno.serve(async (req: Request) => {
         const lostShare = totalContribution > 0 ? clamp(lostContribution / totalContribution, 0, 0.20) : 0;
         return {
           supported: contributors > 0, players_in_sample: rows.length, key_contributors: contributors,
+          contribution_basis: expectedMetricContributors > 0 ? (goalsAssistsContributors > 0 ? "mixed_xg_xa_and_goals_assists" : "xg_xa") : (goalsAssistsContributors > 0 ? "actual_goals_assists_only" : "none"),
           unavailable_players: unavailableCount, lost_attack_share: Number(lostShare.toFixed(3)),
           recent_form_players: recentFormPlayers,
           average_recent_form_multiplier: recentFormPlayers ? Number((recentFormMultiplierSum / recentFormPlayers).toFixed(3)) : 1,
           candidate_lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),
           lambda_multiplier: 1,
           applied_to_probabilities: false,
-          note: "Premier League oyuncularının sezon xG/xA katkısı, son 5 maç formu ve sakatlık/ceza bilgisi aday etkiyi hesaplamak için raporlanır. Bu aday düzeltme henüz olasılıklara uygulanmaz; geçmiş ilk 11 ve uygunluk kayıtlarıyla doğrulanması gerekir."
+          note: "Kaynağın gerçekten sağladığı oyuncu sezon xG/xA, dakika, maç geçmişi ve uygunluk alanları aday etkiyi hesaplamak için kullanılır. Eksik alanlar tahmin edilmez; aday düzeltme kronolojik geriye dönük test tamamlanana kadar olasılıklara uygulanmaz."
         };
       };
       homePlayerImpact = computeImpact(match.home_team_id);
@@ -572,17 +580,17 @@ Deno.serve(async (req: Request) => {
     match_statistics: { home: homeMatchStats, away: awayMatchStats, note: "İstatistik kapsamı lige ve maç kaynağına göre değişir; eksik alanlar sıfır kabul edilmez ve henüz gol modeline ağırlık olarak eklenmez." },
     player_availability: {
       supported: availabilitySupported,
-      source: availabilitySupported ? "Fantasy Premier League public API" : null,
+      source: availabilitySupported ? "Fantasy Premier League + OpenFoot + API-Football" : "OpenFoot / API-Football (coverage-dependent)",
       home: homeAvailability, away: awayAvailability,
       note: availabilitySupported ? "Premier League oyuncu durumları; sakat, şüpheli, cezalı ve uygun olmayan oyuncular." : "Bu lig için ücretsiz, güvenilir ve güncel oyuncu eksik kaynağı bağlı değil."
     },
     player_performance: {
       supported: Boolean(homePlayerImpact.supported || awayPlayerImpact.supported),
-      source: availabilitySupported ? "Fantasy Premier League public API" : null,
+      source: availabilitySupported ? "Fantasy Premier League + OpenFoot" : "OpenFoot API Starter (coverage-dependent)",
       home: homePlayerImpact, away: awayPlayerImpact,
       recent_form: { home: homePlayerRecentForm, away: awayPlayerRecentForm },
       history_sync: playerHistorySync,
-      note: "Oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporda gösterilir. Hesaplanan aday oyuncu düzeltmesi, geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar maç olasılıklarına uygulanmaz. Diğer liglerde oyuncu verisi bağlı değildir."
+      note: "Oyuncu bilgileri yalnızca arka planda değerlendirilir ve analiz ekranında gösterilmez. Lig kapsamı sağlayıcıya göre değişir; doğrulanmayan dakika, xG/xA, ilk 11 veya sakatlık bilgisi üretilmez. Aday oyuncu etkisi kronolojik geriye dönük test tamamlanana kadar maç olasılıklarına uygulanmaz."
     },
     season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, previous_seasons_role: "stabilizing_prior_only", historical_window_years: 3 },
     top_scores: scores.slice(0, 5),
