@@ -14,3 +14,6 @@ verify_jwt = false
 
 [functions.skorzeka-player-sync]
 verify_jwt = false
+
+[functions.skorzeka-player-history-sync]
+verify_jwt = false
