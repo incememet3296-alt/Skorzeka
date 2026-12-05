@@ -1,0 +1,174 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "POST, OPTIONS", "Content-Type": "application/json" };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+function poisson(lambda: number, k: number) {
+  let fact = 1; for (let i = 2; i <= k; i++) fact *= i;
+  return Math.exp(-lambda) * Math.pow(lambda, k) / fact;
+}
+function fit(rows: any[], homeId: string, awayId: string, kickoff: string) {
+  const teamIds = [...new Set(rows.flatMap((m: any) => [m.home_team_id, m.away_team_id]))];
+  if (!teamIds.includes(homeId)) teamIds.push(homeId);
+  if (!teamIds.includes(awayId)) teamIds.push(awayId);
+  const index = new Map(teamIds.map((id, i) => [id, i]));
+  const weighted = rows.map((m: any) => {
+    const days = Math.max(0, (new Date(kickoff).getTime() - new Date(m.kickoff_at).getTime()) / 86400000);
+    return { m, w: Math.pow(0.5, days / 210) };
+  });
+  const sumW = weighted.reduce((s: number, x: any) => s + x.w, 0);
+  const mean = (key: "home_score" | "away_score") => sumW ? weighted.reduce((s: number, x: any) => s + Number(x.m[key]) * x.w, 0) / sumW : (key === "home_score" ? 1.45 : 1.15);
+  const lh = Math.max(0.2, mean("home_score")), la = Math.max(0.2, mean("away_score"));
+  const attack = Array(teamIds.length).fill(0), defence = Array(teamIds.length).fill(0), count = Array(teamIds.length).fill(0);
+  if (sumW > 0) {
+    for (let epoch = 0; epoch < 180; epoch++) {
+      const ga = Array(teamIds.length).fill(0), gd = Array(teamIds.length).fill(0);
+      for (const item of weighted) {
+        const hi = index.get(item.m.home_team_id), ai = index.get(item.m.away_team_id);
+        if (hi === undefined || ai === undefined) continue;
+        const h = clamp(Math.exp(Math.log(lh) + attack[hi] - defence[ai]), 0.08, 6);
+        const a = clamp(Math.exp(Math.log(la) + attack[ai] - defence[hi]), 0.08, 6);
+        const eh = item.w * (h - Number(item.m.home_score)), ea = item.w * (a - Number(item.m.away_score));
+        ga[hi] += eh; gd[ai] -= eh; ga[ai] += ea; gd[hi] -= ea;
+      }
+      for (let t = 0; t < teamIds.length; t++) {
+        attack[t] -= 0.12 * (ga[t] / sumW + 0.18 * attack[t]);
+        defence[t] -= 0.12 * (gd[t] / sumW + 0.18 * defence[t]);
+      }
+      const ma = attack.reduce((a: number,b: number)=>a+b,0)/Math.max(1,attack.length);
+      const md = defence.reduce((a: number,b: number)=>a+b,0)/Math.max(1,defence.length);
+      for (let t=0;t<teamIds.length;t++){attack[t]-=ma;defence[t]-=md;}
+    }
+    for (const item of weighted) {
+      const hi=index.get(item.m.home_team_id),ai=index.get(item.m.away_team_id);
+      if(hi!==undefined)count[hi]+=item.w;
+      if(ai!==undefined)count[ai]+=item.w;
+    }
+  }
+  const hi=index.get(homeId)!,ai=index.get(awayId)!;
+  const rh=count[hi]/(count[hi]+8),ra=count[ai]/(count[ai]+8),rel=Math.sqrt(rh*ra);
+  const home=clamp(lh*Math.exp(rel*(attack[hi]-defence[ai])),0.15,4.5);
+  const away=clamp(la*Math.exp(rel*(attack[ai]-defence[hi])),0.15,4.5);
+  return {home,away,leagueHome:lh,leagueAway:la,history:rows.length};
+}
+function currentSeasonForm(rows: any[], teamId: string, kickoff: string, leagueHome: number, leagueAway: number) {
+  const date = new Date(kickoff);
+  const seasonYear = date.getUTCMonth() >= 6 ? date.getUTCFullYear() : date.getUTCFullYear() - 1;
+  const seasonStart = Date.UTC(seasonYear, 6, 1);
+  const recent = rows.filter((m: any) => (m.home_team_id === teamId || m.away_team_id === teamId) && new Date(m.kickoff_at).getTime() >= seasonStart)
+    .sort((x: any, y: any) => new Date(y.kickoff_at).getTime() - new Date(x.kickoff_at).getTime()).slice(0, 10);
+  let gf=0,ga=0,ef=0,ea=0,ws=0;
+  recent.forEach((m: any,i:number)=>{
+    const isHome=m.home_team_id===teamId,w=Math.pow(0.5,i/3);
+    gf+=Number(isHome?m.home_score:m.away_score)*w;
+    ga+=Number(isHome?m.away_score:m.home_score)*w;
+    ef+=(isHome?leagueHome:leagueAway)*w;
+    ea+=(isHome?leagueAway:leagueHome)*w;
+    ws+=w;
+  });
+  const n=recent.length;
+  return {attack:ef?clamp(gf/ef,0.65,1.45):1,defence:ea?clamp(ga/ea,0.65,1.45):1,weight:Math.min(0.75,n/(n+4)),matches:n};
+}
+function forecast(h: number, a: number) {
+  const max=12, matrix:number[][]=[]; let total=0,home=0,draw=0,away=0,over=0,btts=0;
+  const scoreP=(x:number,y:number)=>{
+    let p=poisson(h,x)*poisson(a,y),rho=-0.06;
+    if(x===0&&y===0)p*=1-h*a*rho;
+    else if(x===0&&y===1)p*=1+h*rho;
+    else if(x===1&&y===0)p*=1+a*rho;
+    else if(x===1&&y===1)p*=1-rho;
+    return Math.max(0,p);
+  };
+  for(let x=0;x<=max;x++){matrix[x]=[];for(let y=0;y<=max;y++){matrix[x][y]=scoreP(x,y);total+=matrix[x][y];}}
+  for(let x=0;x<=max;x++)for(let y=0;y<=max;y++){const p=matrix[x][y]/total;if(x>y)home+=p;else if(x===y)draw+=p;else away+=p;if(x+y>=3)over+=p;if(x>0&&y>0)btts+=p;}
+  return {home,draw,away,over,under:1-over,btts,noBtts:1-btts};
+}
+function score(p:number[], actual:number) {
+  const brier=p.reduce((s,x,i)=>s+Math.pow(x-(i===actual?1:0),2),0);
+  return {brier,logloss:-Math.log(Math.max(0.000001,p[actual])),correct:p.indexOf(Math.max(...p))===actual};
+}
+function summarize(rows:any[]) {
+  if(!rows.length)return null;
+  return {samples:rows.length,accuracy:Number((rows.filter(x=>x.correct).length/rows.length*100).toFixed(2)),brier:Number((rows.reduce((s,x)=>s+x.brier,0)/rows.length).toFixed(5)),log_loss:Number((rows.reduce((s,x)=>s+x.logloss,0)/rows.length).toFixed(5))};
+}
+Deno.serve(async(req:Request)=>{
+  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
+  if(req.method!=="POST")return json({error:"Yalnızca POST kabul edilir."},405);
+  const url=Deno.env.get("SUPABASE_URL")||"",anon=Deno.env.get("SUPABASE_ANON_KEY")||"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
+  if(!url||!service)return json({error:"Sunucu yapılandırması eksik."},500);
+  const db=createClient(url,service,{auth:{persistSession:false}});
+  const secret=req.headers.get("x-cron-secret")||"";
+  const verified=secret?await db.rpc("skorzeka_verify_cron_secret",{p_secret:secret}):{data:false,error:null};
+  let authorized=verified.data===true;
+  if(!authorized){
+    const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+    if(!token)return json({error:"Oturum açmanız gerekiyor."},401);
+    const auth=createClient(url,anon,{auth:{persistSession:false},global:{headers:{Authorization:"Bearer "+token}}});
+    const {data,error}=await auth.auth.getUser(token);
+    if(error||!data.user||data.user.app_metadata?.role!=="admin")return json({error:"Yalnızca yönetici çalıştırabilir."},403);
+  }
+  let body:any={};try{body=await req.json();}catch{}
+  const now=new Date(),to=body.to?new Date(body.to):now,from=body.from?new Date(body.from):new Date(to.getTime()-120*86400000);
+  const windowSize=Math.max(60,Math.min(150,Number(body.window_size)||120));
+  const batchSize=Math.max(1,Math.min(5,Number(body.batch_size)||5));
+  const offset=Math.max(0,Number(body.offset)||0);
+  if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to)return json({error:"Geçersiz tarih aralığı."},400);
+  const historyFrom=new Date(from.getTime()-1095*86400000).toISOString();
+  const all:any[]=[];
+  for(let offset=0;offset<20000;offset+=1000){
+    const {data,error}=await db.from("matches").select("id,league_id,home_team_id,away_team_id,kickoff_at,home_score,away_score,status")
+      .eq("status","finished").not("home_score","is",null).not("away_score","is",null)
+      .gte("kickoff_at",historyFrom).lt("kickoff_at",to.toISOString()).order("kickoff_at",{ascending:true}).range(offset,offset+999);
+    if(error)return json({error:"Geçmiş maçlar alınamadı: "+error.message},500);
+    all.push(...(data||[]));if(!data||data.length<1000)break;
+  }
+  const evaluationWindow=all.filter(m=>new Date(m.kickoff_at)>=from&&new Date(m.kickoff_at)<to).slice(-windowSize);
+  if(evaluationWindow.length<60)return json({error:"Güvenilir kronolojik test için en az 60 maç gerekli.",available_matches:evaluationWindow.length},422);
+  const targets=evaluationWindow.slice(offset,offset+batchSize);
+  if(!targets.length)return json({error:"Bu test aralığında istenen parti için maç yok.",evaluation_window_matches:evaluationWindow.length,offset},422);
+  const v5={one:[],total:[],btts:[]},baseline={one:[],total:[],btts:[]};
+  const holdoutStart=Math.floor(evaluationWindow.length*0.7);
+  for(let i=0;i<targets.length;i++){
+    const m=targets[i];
+    const history=all.filter(x=>x.league_id===m.league_id&&new Date(x.kickoff_at)<new Date(m.kickoff_at)&&new Date(x.kickoff_at)>=new Date(new Date(m.kickoff_at).getTime()-1095*86400000)).slice(-1200);
+    const strength=fit(history,m.home_team_id,m.away_team_id,m.kickoff_at);
+    const hf=currentSeasonForm(history,m.home_team_id,m.kickoff_at,strength.leagueHome,strength.leagueAway);
+    const af=currentSeasonForm(history,m.away_team_id,m.kickoff_at,strength.leagueHome,strength.leagueAway);
+    const homeFactor=clamp(hf.attack*af.defence,0.65,1.45);
+    const awayFactor=clamp(af.attack*hf.defence,0.65,1.45);
+    const adjustedHome=clamp(strength.home*Math.exp(hf.weight*Math.log(homeFactor)),0.15,4.5);
+    const adjustedAway=clamp(strength.away*Math.exp(af.weight*Math.log(awayFactor)),0.15,4.5);
+    const model=forecast(adjustedHome,adjustedAway);
+    const base=forecast(strength.leagueHome,strength.leagueAway);
+    const actualOne=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
+    const actualTotal=Number(m.home_score)+Number(m.away_score)>=3?0:1;
+    const actualBtts=m.home_score>0&&m.away_score>0?0:1;
+    const globalIndex=offset+i;
+    if(globalIndex>=holdoutStart){
+      v5.one.push(score([model.home,model.draw,model.away],actualOne));
+      v5.total.push(score([model.over,model.under],actualTotal));
+      v5.btts.push(score([model.btts,model.noBtts],actualBtts));
+      baseline.one.push(score([base.home,base.draw,base.away],actualOne));
+      baseline.total.push(score([base.over,base.under],actualTotal));
+      baseline.btts.push(score([base.btts,base.noBtts],actualBtts));
+    }
+  }
+  const result={
+    model:"SKORZE AI Time-Weighted Dixon-Coles v5",
+    evaluation:"Strict chronological holdout; each fixture only uses same-league results before its kickoff, max 3 years.",
+    period:{from:from.toISOString(),to:to.toISOString()},
+    total_matches:evaluationWindow.length,training_period_matches:holdoutStart,holdout_matches:Math.max(0,evaluationWindow.length-holdoutStart),batch_offset:offset,batch_size:targets.length,
+    half_life_days:210,regularization:0.18,minimum_team_sample_shrinkage:8,
+    v5:{one_x_two:summarize(v5.one),over_under_2_5:summarize(v5.total),both_teams_to_score:summarize(v5.btts)},
+    league_baseline:{one_x_two:summarize(baseline.one),over_under_2_5:summarize(baseline.total),both_teams_to_score:summarize(baseline.btts)},
+    comparison:{
+      one_x_two_brier_delta:Number((summarize(v5.one)!.brier-summarize(baseline.one)!.brier).toFixed(5)),
+      total_goals_brier_delta:Number((summarize(v5.total)!.brier-summarize(baseline.total)!.brier).toFixed(5)),
+      btts_brier_delta:Number((summarize(v5.btts)!.brier-summarize(baseline.btts)!.brier).toFixed(5))
+    },
+    warning:"Bu test yalnızca eldeki sonuç/fikstür verisini kapsar. Bahis oranı, doğrulanmış xG, kadro/ilk 11 ve sakatlık bilgisi test girdisi değildir. Daha iyi Brier daha düşük değerdir; tek başına kârlılık veya kesin doğruluk garantisi değildir."
+  };
+  const {error:logError}=await db.from("data_sync_runs").insert({source:"v5_model_backtest_batch",status:"success",events_seen:targets.length,events_inserted:0,events_updated:0,details:result});
+  if(logError)return json({error:"Test tamamlandı fakat rapor kaydedilemedi: "+logError.message,result},500);
+  return json(result);
+});
