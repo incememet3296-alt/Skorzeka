@@ -1,4 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+
+// Oyuncu verileri modelin arka plan girdisidir; analiz ekranında kullanıcıya açılmaz.
+const publicAnalysisMetrics = (metrics) => {
+  if (!metrics || typeof metrics !== "object") return metrics;
+  const { player_availability, player_performance, ...visibleMetrics } = metrics;
+  return visibleMetrics;
+};
 import { Activity, AlertCircle, BarChart3, CalendarDays, CheckCircle2, Clock3, Heart, RefreshCw, Search, Target, Trophy } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import "./match-center.css";
@@ -68,7 +75,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const [teamResult, leagueResult, analysisResult, syncResult] = await Promise.all([
       teamIds.length ? supabase.from("teams").select("id,name,logo_url").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
       leagueIds.length ? supabase.from("leagues").select("id,name,country").in("id", leagueIds) : Promise.resolve({ data: [], error: null }),
-      rows.length ? supabase.from("analysis_runs").select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at").in("model_name", ["SKORZE AI Current-Season Adaptive Dixon-Coles v5", "SKORZE AI Time-Weighted Dixon-Coles v4", "SKORZE AI Season Poisson-DC v3 (adaptive)", "SKORZE AI Season Poisson-DC v2 (70/30)", "Skorzeka Poisson-DC-Elo v1"]).in("match_id", rows.map(m => m.id)).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      rows.length ? supabase.from("analysis_runs").select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at").in("model_name", ["SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic", "SKORZE AI Current-Season Adaptive Dixon-Coles v5", "SKORZE AI Time-Weighted Dixon-Coles v4", "SKORZE AI Season Poisson-DC v3 (adaptive)", "SKORZE AI Season Poisson-DC v2 (70/30)", "Skorzeka Poisson-DC-Elo v1"]).in("match_id", rows.map(m => m.id)).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
       isAdmin ? supabase.from("data_sync_runs").select("source,status,started_at,finished_at,events_seen,events_inserted,events_updated,error_message").neq("source", "openfoot_live").order("started_at", { ascending: false }).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null })
     ]);
     if (teamResult.error) throw teamResult.error;
@@ -91,7 +98,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const latestReports = {};
     for (const run of analysisResult.data || []) {
       if (!latestReports[run.match_id]) latestReports[run.match_id] = {
-        analysis_id: run.id, probabilities: run.probabilities, metrics: run.metrics,
+        analysis_id: run.id, probabilities: run.probabilities, metrics: publicAnalysisMetrics(run.metrics),
         confidence: Number(run.confidence), summary: run.summary, created_at: run.created_at, model_name: run.model_name,
         prediction_results: settledByAnalysis[run.id] || {}
       };
@@ -164,7 +171,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
         throw new Error(message);
       }
       if (data?.error) throw new Error(data.error);
-      setReports(current => ({ ...current, [match.id]: data }));
+      setReports(current => ({ ...current, [match.id]: { ...data, metrics: publicAnalysisMetrics(data?.metrics) } }));
     } catch (e) {
       setReports(current => ({ ...current, [match.id]: { error: e.message || "Analiz tamamlanamadı." } }));
     } finally { setAnalyzing(""); }
