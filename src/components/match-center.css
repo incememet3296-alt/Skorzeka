@@ -22,3 +22,8 @@
 .mc-top-score strong{color:#e9fff6;font-size:25px;line-height:1}
 .mc-top-score span{margin-left:auto;color:#70dfc0;font-size:12px;font-weight:800}
 @media(max-width:520px){.mc-analysis-markets{grid-template-columns:1fr}.mc-top-score{gap:8px}.mc-top-score strong{font-size:22px}}
+
+.mc-real-result{display:inline-flex!important;align-items:center;padding:3px 6px;border:1px solid #31594f;border-radius:4px;background:#142c2b;color:#83ddbf!important;font-size:7px!important;font-weight:800;letter-spacing:.6px}
+.mc-analysis-date{display:block;margin-top:6px;color:#8fa89f;font-size:8px}
+.mc-report-title small{margin-left:auto;color:#9ab4aa;font-size:7px}
+.mc-analysis-summary{margin:10px 0 0;padding-top:9px;border-top:1px solid #29463f;color:#9bb2ad;font-size:8px;line-height:1.65}
