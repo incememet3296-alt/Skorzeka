@@ -4,8 +4,8 @@ with ranked as (
   select
     p.*,
     row_number() over (
-      partition by p.analysis_run_id, p.market
-      order by p.probability desc, p.created_at desc
+      partition by p.match_id, p.market
+      order by p.created_at desc, p.probability desc
     ) as pick_rank
   from public.predictions p
 )
