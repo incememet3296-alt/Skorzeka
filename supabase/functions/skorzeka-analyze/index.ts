@@ -26,6 +26,85 @@ function weightedAverage(rows: any[], teamId: string) {
   });
   return { gf: gf / Math.max(weightSum, 0.0001), ga: ga / Math.max(weightSum, 0.0001), n: rows.length };
 }
+
+function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId: string, kickoffAt: string, leagueHome: number, leagueAway: number) {
+  const teamIds = [...new Set(rows.flatMap((m: any) => [m.home_team_id, m.away_team_id]))];
+  if (!teamIds.includes(homeTeamId)) teamIds.push(homeTeamId);
+  if (!teamIds.includes(awayTeamId)) teamIds.push(awayTeamId);
+  const index = new Map(teamIds.map((id, i) => [id, i]));
+  const attack = Array(teamIds.length).fill(0);
+  const defence = Array(teamIds.length).fill(0);
+  const weightedRows = rows.map((m: any) => {
+    const days = Math.max(0, (new Date(kickoffAt).getTime() - new Date(m.kickoff_at).getTime()) / 86400000);
+    return { m, weight: Math.pow(0.5, days / 210) };
+  }).filter((x: any) => Number.isFinite(x.weight) && x.weight > 0);
+  const weightSum = weightedRows.reduce((sum: number, x: any) => sum + x.weight, 0);
+  const effectiveMatches = weightSum;
+  const homeCounts = Array(teamIds.length).fill(0);
+  const awayCounts = Array(teamIds.length).fill(0);
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  if (weightSum > 0) {
+    const regularization = 0.18;
+    const learningRate = 0.12;
+    for (let epoch = 0; epoch < 180; epoch++) {
+      const gradAttack = Array(teamIds.length).fill(0);
+      const gradDefence = Array(teamIds.length).fill(0);
+      for (const item of weightedRows) {
+        const m = item.m;
+        const hi = index.get(m.home_team_id), ai = index.get(m.away_team_id);
+        if (hi === undefined || ai === undefined) continue;
+        const homeLambda = clamp(Math.exp(Math.log(Math.max(0.2, leagueHome)) + attack[hi] - defence[ai]), 0.08, 6);
+        const awayLambda = clamp(Math.exp(Math.log(Math.max(0.2, leagueAway)) + attack[ai] - defence[hi]), 0.08, 6);
+        const homeError = item.weight * (homeLambda - Number(m.home_score));
+        const awayError = item.weight * (awayLambda - Number(m.away_score));
+        gradAttack[hi] += homeError;
+        gradDefence[ai] -= homeError;
+        gradAttack[ai] += awayError;
+        gradDefence[hi] -= awayError;
+      }
+      for (let t = 0; t < teamIds.length; t++) {
+        attack[t] -= learningRate * (gradAttack[t] / weightSum + regularization * attack[t]);
+        defence[t] -= learningRate * (gradDefence[t] / weightSum + regularization * defence[t]);
+      }
+      const attackMean = attack.reduce((a: number, b: number) => a + b, 0) / Math.max(1, attack.length);
+      const defenceMean = defence.reduce((a: number, b: number) => a + b, 0) / Math.max(1, defence.length);
+      for (let t = 0; t < teamIds.length; t++) {
+        attack[t] -= attackMean;
+        defence[t] -= defenceMean;
+      }
+    }
+    for (const item of weightedRows) {
+      const m = item.m, hi = index.get(m.home_team_id), ai = index.get(m.away_team_id);
+      if (hi !== undefined) homeCounts[hi] += item.weight;
+      if (ai !== undefined) awayCounts[ai] += item.weight;
+    }
+  }
+  const hi = index.get(homeTeamId)!, ai = index.get(awayTeamId)!;
+  const homeReliability = homeCounts[hi] / (homeCounts[hi] + 8);
+  const awayReliability = awayCounts[ai] / (awayCounts[ai] + 8);
+  const reliability = Math.sqrt(homeReliability * awayReliability);
+  const homeAttack = attack[hi] * homeReliability;
+  const awayDefence = defence[ai] * awayReliability;
+  const awayAttack = attack[ai] * awayReliability;
+  const homeDefence = defence[hi] * homeReliability;
+  return {
+    lambdaHome: clamp(leagueHome * Math.exp(reliability * (homeAttack - awayDefence)), 0.15, 4.5),
+    lambdaAway: clamp(leagueAway * Math.exp(reliability * (awayAttack - homeDefence)), 0.15, 4.5),
+    home_attack_rating: Number(Math.exp(homeAttack).toFixed(3)),
+    away_attack_rating: Number(Math.exp(awayAttack).toFixed(3)),
+    home_defence_rating: Number(Math.exp(-homeDefence).toFixed(3)),
+    away_defence_rating: Number(Math.exp(-awayDefence).toFixed(3)),
+    home_effective_matches: Number(homeCounts[hi].toFixed(1)),
+    away_effective_matches: Number(awayCounts[ai].toFixed(1)),
+    reliability: Number(reliability.toFixed(3)),
+    training_matches: rows.length,
+    effective_training_matches: Number(effectiveMatches.toFixed(1)),
+    half_life_days: 210,
+    regularization: 0.18,
+    epochs: 180
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Yalnızca POST kabul edilir." }, 405);
@@ -112,18 +191,27 @@ Deno.serve(async (req: Request) => {
     recent: h2hRows.map((m: any) => ({ date: m.kickoff_at, home_score: m.home_score, away_score: m.away_score, home_team_id: m.home_team_id }))
   };
 
+  // Same-competition history up to kickoff, with a three-year maximum window.
+  const historyStart = new Date(new Date(match.kickoff_at).getTime() - 1095 * 86400000).toISOString();
   const { data: baselineRowsRaw, error: baselineError } = await db.from("matches")
-    .select("id,home_score,away_score,home_team_id,away_team_id,kickoff_at")
-    .eq("league_id", match.league_id).gte("kickoff_at", seasonStartIso).lt("kickoff_at", seasonEndIso).lt("kickoff_at", match.kickoff_at)
+    .select("id,home_score,away_score,home_team_id,away_team_id,kickoff_at,league_id")
+    .eq("league_id", match.league_id).gte("kickoff_at", historyStart).lt("kickoff_at", match.kickoff_at)
     .eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null)
-    .order("kickoff_at", { ascending: false }).limit(250);
-  if (baselineError) return json({ error: "Bu sezonun lig ortalaması alınamadı: " + baselineError.message }, 500);
+    .order("kickoff_at", { ascending: false }).limit(1200);
+  if (baselineError) return json({ error: "Lig geçmişi alınamadı: " + baselineError.message }, 500);
   const baselineRows = baselineRowsRaw || [];
-  const avg = (values: number[]) => values.length ? values.reduce((a,b) => a+b, 0) / values.length : 0;
-  // No previous-season data is used. If this season has no completed league match yet,
-  // use a conservative neutral prior and clearly disclose the missing sample.
-  const leagueHome = baselineRows.length ? avg(baselineRows.map(m => Number(m.home_score))) : 1.45;
-  const leagueAway = baselineRows.length ? avg(baselineRows.map(m => Number(m.away_score))) : 1.15;
+  const weightedLeagueAverage = (key: "home_score" | "away_score") => {
+    let sum = 0, weights = 0;
+    for (const row of baselineRows) {
+      const days = Math.max(0, (new Date(match.kickoff_at).getTime() - new Date(row.kickoff_at).getTime()) / 86400000);
+      const weight = Math.pow(0.5, days / 210);
+      sum += Number(row[key]) * weight;
+      weights += weight;
+    }
+    return weights ? sum / weights : 0;
+  };
+  const leagueHome = baselineRows.length ? weightedLeagueAverage("home_score") : 1.45;
+  const leagueAway = baselineRows.length ? weightedLeagueAverage("away_score") : 1.15;
   const homeVenueHistory = homeHistory.filter(m => m.home_team_id === match.home_team_id);
   const awayVenueHistory = awayHistory.filter(m => m.away_team_id === match.away_team_id);
   const historyMatchIds = [...new Set([...homeHistory, ...awayHistory].map(m => m.id))];
@@ -165,20 +253,23 @@ Deno.serve(async (req: Request) => {
   }
   const useHomeVenue = homeVenueHistory.length >= 3;
   const useAwayVenue = awayVenueHistory.length >= 3;
-  const h = homeHistory.length
-    ? weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id)
-    : { gf: leagueHome, ga: leagueAway, n: 0 };
-  const a = awayHistory.length
-    ? weightedAverage(useAwayVenue ? awayVenueHistory : awayHistory, match.away_team_id)
-    : { gf: leagueAway, ga: leagueHome, n: 0 };
-  // Team form uses all available current-season competitions; the league baseline remains competition-specific.
-  // Missing team history falls back to the current-season league average without blocking analysis.
-  const hGF = h.gf, hGA = h.ga, aGF = a.gf, aGA = a.ga;
-  const rawHomeLambda = leagueHome * (hGF / Math.max(leagueHome, 0.25)) * (aGA / Math.max(leagueHome, 0.25));
-  const rawAwayLambda = leagueAway * (aGF / Math.max(leagueAway, 0.25)) * (hGA / Math.max(leagueAway, 0.25));
-  const lambdaHome = Math.max(0.15, Math.min(4.5, rawHomeLambda));
-  const lambdaAway = Math.max(0.15, Math.min(4.5, rawAwayLambda));
-
+  const h = homeHistory.length ? weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id) : { gf: leagueHome, ga: leagueAway, n: 0 };
+  const a = awayHistory.length ? weightedAverage(useAwayVenue ? awayVenueHistory : awayHistory, match.away_team_id) : { gf: leagueAway, ga: leagueHome, n: 0 };
+  const teamStrength = fitTimeDecayedTeamStrength(baselineRows, match.home_team_id, match.away_team_id, match.kickoff_at, leagueHome, leagueAway);
+  const lambdaHome = teamStrength.lambdaHome;
+  const lambdaAway = teamStrength.lambdaAway;
+  const modelName = "SKORZE AI Time-Weighted Dixon-Coles v4";
+  const teamModelWeight = 1;
+  const runtimeConfig = { status: "time_decayed_attack_defence", validation_samples: 0, validation_brier: null, baseline_validation_brier: null };
+  const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
+    let p = poisson(homeLambda, hg) * poisson(awayLambda, ag);
+    const rho = -0.06;
+    if (hg === 0 && ag === 0) p *= (1 - homeLambda * awayLambda * rho);
+    else if (hg === 0 && ag === 1) p *= (1 + homeLambda * rho);
+    else if (hg === 1 && ag === 0) p *= (1 + awayLambda * rho);
+    else if (hg === 1 && ag === 1) p *= (1 - rho);
+    return Math.max(0, p);
+  };
   const matrix: number[][] = [];
   let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0;
   const maxGoals = 12;
@@ -256,12 +347,15 @@ Deno.serve(async (req: Request) => {
   probabilities.first_half_goal = Number(firstHalfGoalProbability.toFixed(1));
   probabilities.first_half_no_goal = Number((100 - firstHalfGoalProbability).toFixed(1));
 
-  // Calibrate only from this exact model version's settled out-of-sample predictions.
-  // The database function returns a selection only after at least 100 settled samples.
-  const { data: calibrationRows, error: calibrationError } = await db.rpc("skorzeka_get_model_calibration");
-  const calibrationMap = new Map((calibrationRows || []).map((row: any) => [
-    String(row.market) + "|" + String(row.selection), Number(row.calibration_multiplier)
-  ]));
+  // v4 calibration is isolated from all earlier model versions.
+  const { data: calibrationRows, error: calibrationError } = await db.from("model_learning_snapshots")
+    .select("market,selection,calibration_multiplier,sample_count,snapshot_date")
+    .eq("model_name", modelName).gte("sample_count", 100).order("snapshot_date", { ascending: false });
+  const calibrationMap = new Map<string, number>();
+  for (const row of calibrationRows || []) {
+    const key = String(row.market) + "|" + String(row.selection);
+    if (!calibrationMap.has(key)) calibrationMap.set(key, Number(row.calibration_multiplier));
+  }
   const calibratedMarkets: string[] = [];
   const applyCalibration = (market: string, entries: Array<{ key: string; selection: string }>) => {
     const factors = entries.map(entry => calibrationMap.get(market + "|" + entry.selection));
@@ -269,39 +363,20 @@ Deno.serve(async (req: Request) => {
     const raw = entries.map((entry, index) => Math.max(0, Number((probabilities as any)[entry.key]) * Number(factors[index])));
     const sum = raw.reduce((total, value) => total + value, 0);
     if (!sum) return;
-    entries.forEach((entry, index) => {
-      (probabilities as any)[entry.key] = Number((raw[index] / sum * 100).toFixed(1));
-    });
+    entries.forEach((entry, index) => { (probabilities as any)[entry.key] = Number((raw[index] / sum * 100).toFixed(1)); });
     calibratedMarkets.push(market);
   };
-  applyCalibration("1x2", [
-    { key: "home_win", selection: "home" },
-    { key: "draw", selection: "draw" },
-    { key: "away_win", selection: "away" }
-  ]);
-  applyCalibration("total_goals", [
-    { key: "over_2_5", selection: "over_2_5" },
-    { key: "under_2_5", selection: "under_2_5" }
-  ]);
-  applyCalibration("btts", [
-    { key: "btts_yes", selection: "yes" },
-    { key: "btts_no", selection: "no" }
-  ]);
-  applyCalibration("first_half_goal", [
-    { key: "first_half_goal", selection: "goal" },
-    { key: "first_half_no_goal", selection: "no_goal" }
-  ]);
+  applyCalibration("1x2", [{ key: "home_win", selection: "home" }, { key: "draw", selection: "draw" }, { key: "away_win", selection: "away" }]);
+  applyCalibration("total_goals", [{ key: "over_2_5", selection: "over_2_5" }, { key: "under_2_5", selection: "under_2_5" }]);
+  applyCalibration("btts", [{ key: "btts_yes", selection: "yes" }, { key: "btts_no", selection: "no" }]);
+  applyCalibration("first_half_goal", [{ key: "first_half_goal", selection: "goal" }, { key: "first_half_no_goal", selection: "no_goal" }]);
   const calibrationState = {
     status: calibratedMarkets.length ? "active" : "collecting_validation_data",
     calibrated_markets: calibratedMarkets,
     minimum_samples_per_selection: 100,
-    available_selection_samples: (calibrationRows || []).map((row: any) => ({
-      market: row.market, selection: row.selection, sample_count: Number(row.sample_count)
-    })),
+    available_selection_samples: (calibrationRows || []).map((row: any) => ({ market: row.market, selection: row.selection, sample_count: Number(row.sample_count) })),
     lookup_error: calibrationError?.message || null,
-    note: calibratedMarkets.length
-      ? "Yalnızca aynı model sürümünde en az 100 sonuçlanmış örneğe sahip pazarlar sınırlı kalibrasyon aldı."
-      : "Henüz her seçim için yeterli doğrulanmış örnek yok. Tahmin olasılıkları otomatik değiştirilmedi."
+    note: calibratedMarkets.length ? "Yalnızca v4 modelinin kendi sonuçlanmış tahminleriyle kalibre edildi." : "v4 için yeterli örnek yok; eski model kalibrasyonu kullanılmadı."
   };
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
@@ -316,13 +391,13 @@ Deno.serve(async (req: Request) => {
       home: homeAvailability, away: awayAvailability,
       note: availabilitySupported ? "Premier League oyuncu durumları; sakat, şüpheli, cezalı ve uygun olmayan oyuncular. Bu veri henüz gol olasılığına ağırlık olarak eklenmez." : "Bu lig için ücretsiz, güvenilir ve güncel oyuncu eksik kaynağı bağlı değil."
     },
-    season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: false },
+    season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, historical_window_years: 3 },
     top_scores: scores.slice(0, 5),
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     data_coverage_details: dataCoverageDetails,
-    model_weights: { team_performance: teamModelWeight, current_season_league_average: 1 - teamModelWeight, selection_status: runtimeConfig?.status || "baseline_guard", validation_samples: Number(runtimeConfig?.validation_samples || 0), validation_brier: runtimeConfig?.validation_brier ?? null, baseline_validation_brier: runtimeConfig?.baseline_validation_brier ?? null },
-    model_note: "Poisson + Dixon–Coles. Takım performansı ağırlığı kronolojik doğrulama testleriyle seçilir (%" + Math.round(teamModelWeight * 100) + "); kalan ağırlık aynı lig/sezon ortalamasıdır. Geçmiş sezon ve canlı maç verisi kullanılmaz."
+    team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
+    model_note: "Zaman ağırlıklı Dixon–Coles v4: aynı organizasyonun son üç yıla kadar maçlarından hücum ve savunma gücü ayrı ayrı öğrenilir; 210 günlük yarı ömür ve küçük örneklem daraltması kullanılır. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
   // All displayed markets are derived from the same coherent score distribution.
   // We retain historical miss diagnostics, but do not independently recalibrate markets
