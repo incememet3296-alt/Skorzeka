@@ -82,17 +82,17 @@ function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId:
   const homeReliability = teamCounts[hi] / (teamCounts[hi] + 8);
   const awayReliability = teamCounts[ai] / (teamCounts[ai] + 8);
   const reliability = Math.sqrt(homeReliability * awayReliability);
-  const homeAttack = attack[hi] * homeReliability;
-  const awayDefence = defence[ai] * awayReliability;
-  const awayAttack = attack[ai] * awayReliability;
-  const homeDefence = defence[hi] * homeReliability;
+  const homeAttack = attack[hi];
+  const awayDefence = defence[ai];
+  const awayAttack = attack[ai];
+  const homeDefence = defence[hi];
   return {
     lambdaHome: clamp(leagueHome * Math.exp(reliability * (homeAttack - awayDefence)), 0.15, 4.5),
     lambdaAway: clamp(leagueAway * Math.exp(reliability * (awayAttack - homeDefence)), 0.15, 4.5),
-    home_attack_rating: Number(Math.exp(homeAttack).toFixed(3)),
-    away_attack_rating: Number(Math.exp(awayAttack).toFixed(3)),
-    home_defence_rating: Number(Math.exp(-homeDefence).toFixed(3)),
-    away_defence_rating: Number(Math.exp(-awayDefence).toFixed(3)),
+    home_attack_rating: Number(Math.exp(homeAttack * homeReliability).toFixed(3)),
+    away_attack_rating: Number(Math.exp(awayAttack * awayReliability).toFixed(3)),
+    home_defence_rating: Number(Math.exp(-homeDefence * homeReliability).toFixed(3)),
+    away_defence_rating: Number(Math.exp(-awayDefence * awayReliability).toFixed(3)),
     home_effective_matches: Number(teamCounts[hi].toFixed(1)),
     away_effective_matches: Number(teamCounts[ai].toFixed(1)),
     reliability: Number(reliability.toFixed(3)),
@@ -362,7 +362,7 @@ Deno.serve(async (req: Request) => {
   };
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
-    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorze AI gol modeli; %" + Math.round(teamModelWeight * 100) + " bu sezon takım performansı + %" + Math.round((1 - teamModelWeight) * 100) + " bu sezon lig ortalaması. Sağlayıcı xG verisi değildir." },
+    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Sağlayıcı xG verisi değil; son üç yıla kadar aynı ligdeki maçlardan 210 günlük zaman ağırlığıyla öğrenilmiş hücum/savunma gücü ve lig gol ortalaması." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     fixture_load: { home: homeFixtureLoad, away: awayFixtureLoad, note: "Dinlenme ve maç yoğunluğu yalnızca kayıtlı geçmiş maçlardan hesaplanır; seyahat mesafesi ve antrenman yükü dahil değildir. Bu bağlam verileri henüz olasılık ağırlığına eklenmez." },
     head_to_head: h2h,
