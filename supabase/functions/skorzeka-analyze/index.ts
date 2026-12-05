@@ -149,9 +149,10 @@ Deno.serve(async (req: Request) => {
   const homeVenueHistory = homeHistory.filter(m => m.home_team_id === match.home_team_id);
   const awayVenueHistory = awayHistory.filter(m => m.away_team_id === match.away_team_id);
   const historyMatchIds = [...new Set([...homeHistory, ...awayHistory].map(m => m.id))];
-  const { data: statsRows, error: statsError } = await db.from("match_statistics")
-    .select("match_id,team_id,stats").in("match_id", historyMatchIds)
-    .in("team_id", [match.home_team_id, match.away_team_id]);
+  const { data: statsRows, error: statsError } = historyMatchIds.length
+    ? await db.from("match_statistics").select("match_id,team_id,stats")
+        .in("match_id", historyMatchIds).in("team_id", [match.home_team_id, match.away_team_id])
+    : { data: [], error: null };
   if (statsError) return json({ error: "Takım istatistikleri alınamadı: " + statsError.message }, 500);
   const summarizeStats = (teamId: string) => {
     const rows = (statsRows || []).filter((row: any) => row.team_id === teamId);
