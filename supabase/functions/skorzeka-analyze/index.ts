@@ -407,7 +407,9 @@ Deno.serve(async (req: Request) => {
           unavailable_players: unavailableCount, lost_attack_share: Number(lostShare.toFixed(3)),
           recent_form_players: recentFormPlayers,
           average_recent_form_multiplier: recentFormPlayers ? Number((recentFormMultiplierSum / recentFormPlayers).toFixed(3)) : 1,
-          candidate_lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),\n          lambda_multiplier: 1,\n          applied_to_probabilities: false,
+          candidate_lambda_multiplier: Number(clamp(1 - 0.30 * lostShare, 0.94, 1).toFixed(4)),
+          lambda_multiplier: 1,
+          applied_to_probabilities: false,
           note: "Premier League oyuncularının sezon xG/xA katkısı, son 5 maç formu ve sakatlık/ceza bilgisi aday etkiyi hesaplamak için raporlanır. Bu aday düzeltme henüz olasılıklara uygulanmaz; geçmiş ilk 11 ve uygunluk kayıtlarıyla doğrulanması gerekir."
         };
       };
