@@ -27,3 +27,17 @@
 .mc-analysis-date{display:block;margin-top:6px;color:#8fa89f;font-size:8px}
 .mc-report-title small{margin-left:auto;color:#9ab4aa;font-size:7px}
 .mc-analysis-summary{margin:10px 0 0;padding-top:9px;border-top:1px solid #29463f;color:#9bb2ad;font-size:8px;line-height:1.65}
+
+.mc-prediction-outcome{border-color:#334657!important;background:#14202d!important}
+.mc-analysis-markets .mc-prediction-outcome b,.mc-probs .mc-prediction-outcome b{color:#dbe7ef!important}
+.mc-prediction-outcome.won{border-color:#24845d!important;background:#103a2b!important;box-shadow:inset 0 0 0 1px rgba(62,205,139,.12)}
+.mc-analysis-markets .mc-prediction-outcome.won b,.mc-probs .mc-prediction-outcome.won b{color:#62e6a4!important}
+.mc-prediction-outcome.won small,.mc-analysis-markets .mc-prediction-outcome.won span{color:#a2e8c4!important}
+.mc-prediction-outcome.lost{border-color:#75434a!important;background:#301f27!important}
+.mc-analysis-markets .mc-prediction-outcome.lost b,.mc-probs .mc-prediction-outcome.lost b{color:#f29aa5!important}
+.mc-prediction-outcome.lost small,.mc-analysis-markets .mc-prediction-outcome.lost span{color:#e5aab1!important}
+.mc-prediction-legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:9px;color:#8fa4b4;font-size:8px}
+.mc-prediction-legend span{display:inline-flex;align-items:center;gap:5px}
+.mc-prediction-legend i{width:7px;height:7px;border-radius:2px;background:#64748b}
+.mc-prediction-legend .won{background:#36c982}
+.mc-prediction-legend .lost{background:#dc7580}
