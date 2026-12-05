@@ -115,6 +115,27 @@ function MiniBars({ title, items = [] }) {
 
 function AdminDashboard({ data, loading, error, onRefresh }) {
   const users = data?.recent_users || [];
+  const [apiFootballKey, setApiFootballKey] = useState("");
+  const [apiFootballLeague, setApiFootballLeague] = useState("Süper Lig");
+  const [apiFootballBusy, setApiFootballBusy] = useState(false);
+  const [apiFootballMessage, setApiFootballMessage] = useState("");
+  const [apiFootballError, setApiFootballError] = useState("");
+  const connectApiFootball = async (event) => {
+    event.preventDefault();
+    setApiFootballBusy(true); setApiFootballMessage(""); setApiFootballError("");
+    try {
+      const { data: result, error: invokeError } = await supabase.functions.invoke("skorzeka-api-football-player-sync", {
+        body: { api_football_api_key: apiFootballKey.trim(), league: apiFootballLeague }
+      });
+      if (invokeError) throw invokeError;
+      if (!result?.success) throw new Error(result?.error || "Oyuncu verileri alınamadı.");
+      setApiFootballMessage(`${result.league}: ${formatAdminNumber(result.players_saved)} oyuncu profili, ${formatAdminNumber(result.players_with_season_stats)} sezon istatistiği kaydedildi. ${formatAdminNumber(result.pages_synced)} sayfa işlendi; ${result.next_page > 1 ? "sonraki aktarım sayfası " + result.next_page : "lig aktarımı tamamlandı"}. Günlük kalan istek: ${result.remaining_daily_requests ?? "bilinmiyor"}.`);
+      setApiFootballKey("");
+      onRefresh?.();
+    } catch (err) {
+      setApiFootballError(err.message || "API-Football bağlantısı kurulamadı.");
+    } finally { setApiFootballBusy(false); }
+  };
   return <>
     <PageTitle eyebrow="ADMIN CONTROL CENTER / 08" title="Yönetim" accent="paneli." desc="SKORZE AI kullanıcılarını, kayıtları ve uygulama yüklemelerini tek merkezden takip et." right={<button className="btn-secondary" onClick={onRefresh}><RefreshCw size={15}/> Verileri yenile</button>}/>
     {error && <div className="admin-error"><AlertTriangle size={17}/>{error}</div>}
@@ -141,6 +162,25 @@ function AdminDashboard({ data, loading, error, onRefresh }) {
         <div><Radio size={16}/><span>Canlı skor kaynağı <b>{data?.last_live_sync?.source || "—"}</b></span><Badge tone={data?.last_live_sync?.status === "success" ? "neutral" : "amber"}>{data?.last_live_sync?.status || "BİLİNMİYOR"}</Badge><small>{data?.last_live_sync?.finished_at ? new Date(data.last_live_sync.finished_at).toLocaleString("tr-TR") : "—"}</small></div>
         <div><Database size={16}/><span>Geçmiş sezon arşivi <b>{data?.last_history_sync?.source || "—"}</b></span><Badge tone={data?.last_history_sync?.status === "success" ? "neutral" : "amber"}>{data?.last_history_sync?.status || "BİLİNMİYOR"}</Badge><small>{data?.last_history_sync?.finished_at ? new Date(data.last_history_sync.finished_at).toLocaleString("tr-TR") : "—"}</small></div>
       </div>
+      <section className="surface" style={{ marginTop: 18, padding: 20 }}>
+        <div className="admin-chart-head"><div><span className="eyebrow">OYUNCU VERİ KAYNAĞI</span><h2>API-Football bağlantısı</h2></div><Badge tone="neutral">ÜCRETSİZ PLAN</Badge></div>
+        <p className="muted">Ücretsiz plan günde 100 istek ve dakikada 10 istek sağlar; kredi kartı gerekmez. Oyuncu verisi kapsamı lig ve sezona göre değişir. Anahtar Supabase güvenli kasasına kaydedilir, tarayıcıda saklanmaz.</p>
+        <p><a href="https://dashboard.api-football.com/register" target="_blank" rel="noreferrer">API-Football ücretsiz hesabı oluştur</a></p>
+        <form className="auth-form" onSubmit={connectApiFootball}>
+          <label>BAĞLANACAK LİG
+            <select value={apiFootballLeague} onChange={e => setApiFootballLeague(e.target.value)}>
+              <option>Süper Lig</option><option>Premier League</option><option>La Liga</option><option>Bundesliga</option><option>Serie A</option><option>Ligue 1</option><option>Eredivisie</option><option>Primeira Liga</option><option>UEFA Champions League</option><option>UEFA Europa League</option><option>UEFA Conference League</option>
+            </select>
+          </label>
+          <label>API ANAHTARI
+            <input type="password" value={apiFootballKey} onChange={e => setApiFootballKey(e.target.value)} placeholder="API-Football anahtarını buraya yapıştır" autoComplete="off" required minLength={20}/>
+          </label>
+          {apiFootballError && <div className="auth-alert error">{apiFootballError}</div>}
+          {apiFootballMessage && <div className="auth-alert success">{apiFootballMessage}</div>}
+          <button className="btn-primary" type="submit" disabled={apiFootballBusy || !apiFootballKey.trim()}>{apiFootballBusy ? "Veriler alınıyor..." : "Anahtarı güvenli kaydet ve oyuncu verilerini bağla"} <ArrowUpRight size={15}/></button>
+        </form>
+        <small className="muted">Ticari kullanım ve lig/organizasyon verisi yayınlama hakları ayrıca doğrulanmalıdır. Oyuncu bilgileri analiz ekranında gösterilmez.</small>
+      </section>
       <div className="admin-chart-grid">
         <MiniBars title="Günlük yeni kayıt" items={data?.daily_signups || []}/>
         <MiniBars title="Günlük uygulama yüklemesi" items={data?.daily_installs || []}/>
@@ -252,7 +292,7 @@ function App() {
         {active === "live" && <LiveCenter />}
         {active === "postmatch" && <PostMatchReview />}
         {active === "accuracy" && <ModelPerformance isAdmin={isAdmin} />}
-        {active === "insights" && <><PageTitle eyebrow="DATA & MODEL LAB / 06" title="Veri" accent="laboratuvarı." desc="Kaynakların kalitesini, model metodolojisini ve veri güvenliğini tek merkezden yönet."/><div className="tabs">{["overview","sources","models","quality"].map((t,i)=><button className={analysisTab===t?"active":""} onClick={()=>setAnalysisTab(t)} key={t}>{["Genel bakış","Veri kaynakları","Modeller","Veri kalitesi"][i]}</button>)}</div>{analysisTab==="overview" && <div className="feature-grid"><div className="feature"><Database/><b>Veri katmanı</b><small>Fikstür, bu sezon maçları ve takım performansı</small></div><div className="feature"><BrainCircuit/><b>Model katmanı</b><small>Poisson + Dixon–Coles · %70 takım / %30 lig</small></div><div className="feature"><ShieldCheck/><b>Güven katmanı</b><small>Veri yeterliliği, sonuç doğrulama ve model ölçümü</small></div></div>}{analysisTab==="sources" && <div className="surface"><h2>Bağlı veri sağlayıcıları</h2><p className="muted">OpenFoot ücretsiz Starter anahtarı güvenli kasada saklanır ve fikstür, skor ve puan durumu verilerini sağlar. Sezon fikstürleri sağlayıcının sayfalama bilgisiyle senkronize edilir; veri kapsamı her lig ve sezon için sağlayıcının sunduğu güncel kayıtlara bağlıdır. Bundesliga, Premier League ve UEFA Şampiyonlar Ligi için OpenLigaDB de ek kaynak olarak kullanılır. Canlı olaylar, doğrulanmış ilk 11 ve xG verileri OpenFoot Developer planı gerektirir; bu ücretli özellikler henüz etkin değildir. İddaa bülteninin tamamına ait resmî API bağlantısı doğrulanmış değildir.</p><Badge tone="neutral">OPENFOOT + OPENLIGADB BAĞLI</Badge></div>}{analysisTab==="models" && <div className="model-grid"><div className="model-card"><b>Poisson / Dixon–Coles</b><small>Gol olasılık matrisi ve skor dağılımı</small></div><div className="model-card"><b>Sezon içi ağırlıklandırma</b><small>%70 takım performansı + %30 lig ortalaması</small></div><div className="model-card"><b>Hata öğrenimi</b><small>Başarısız tahminleri pazar ve nedeni ile raporlama</small></div><div className="model-card"><b>Kalibrasyon</b><small>En az 10 sezon içi sonuçtan sonra sınırlı olasılık düzeltmesi</small></div></div>}{analysisTab==="quality" && <div className="surface"><h2>Veri kalite kuralları</h2><div className="principles"><p><CircleCheck/> Kaynağı ve güncelleme zamanı kaydedilir.</p><p><CircleCheck/> Eksik alanlar tahmine dahil edilmez.</p><p><CircleCheck/> Çelişkili veriler işaretlenir.</p><p><CircleCheck/> API anahtarları tarayıcıda tutulmaz.</p></div></div>}</>}
+        {active === "insights" && <><PageTitle eyebrow="DATA & MODEL LAB / 06" title="Veri" accent="laboratuvarı." desc="Kaynakların kalitesini, model metodolojisini ve veri güvenliğini tek merkezden yönet."/><div className="tabs">{["overview","sources","models","quality"].map((t,i)=><button className={analysisTab===t?"active":""} onClick={()=>setAnalysisTab(t)} key={t}>{["Genel bakış","Veri kaynakları","Modeller","Veri kalitesi"][i]}</button>)}</div>{analysisTab==="overview" && <div className="feature-grid"><div className="feature"><Database/><b>Veri katmanı</b><small>Fikstür, bu sezon maçları ve takım performansı</small></div><div className="feature"><BrainCircuit/><b>Model katmanı</b><small>Poisson + Dixon–Coles · %70 takım / %30 lig</small></div><div className="feature"><ShieldCheck/><b>Güven katmanı</b><small>Veri yeterliliği, sonuç doğrulama ve model ölçümü</small></div></div>}{analysisTab==="sources" && <div className="surface"><h2>Bağlı veri sağlayıcıları</h2><p className="muted">OpenFoot ücretsiz Starter anahtarı güvenli kasada saklanır ve fikstür, skor ve puan durumu verilerini sağlar. Oyuncu verileri için API-Football bağlantısı yönetici panelinden etkinleştirilebilir; veriler yalnızca analiz motorunda kullanılır ve analiz ekranında gösterilmez. Sezon fikstürleri sağlayıcının sayfalama bilgisiyle senkronize edilir; veri kapsamı her lig ve sezon için sağlayıcının sunduğu güncel kayıtlara bağlıdır. Bundesliga, Premier League ve UEFA Şampiyonlar Ligi için OpenLigaDB de ek kaynak olarak kullanılır. Canlı olaylar, doğrulanmış ilk 11 ve xG verileri OpenFoot Developer planı gerektirir; bu ücretli özellikler henüz etkin değildir. İddaa bülteninin tamamına ait resmî API bağlantısı doğrulanmış değildir.</p><Badge tone="neutral">OPENFOOT + OPENLIGADB BAĞLI</Badge></div>}{analysisTab==="models" && <div className="model-grid"><div className="model-card"><b>Poisson / Dixon–Coles</b><small>Gol olasılık matrisi ve skor dağılımı</small></div><div className="model-card"><b>Sezon içi ağırlıklandırma</b><small>%70 takım performansı + %30 lig ortalaması</small></div><div className="model-card"><b>Hata öğrenimi</b><small>Başarısız tahminleri pazar ve nedeni ile raporlama</small></div><div className="model-card"><b>Kalibrasyon</b><small>En az 10 sezon içi sonuçtan sonra sınırlı olasılık düzeltmesi</small></div></div>}{analysisTab==="quality" && <div className="surface"><h2>Veri kalite kuralları</h2><div className="principles"><p><CircleCheck/> Kaynağı ve güncelleme zamanı kaydedilir.</p><p><CircleCheck/> Eksik alanlar tahmine dahil edilmez.</p><p><CircleCheck/> Çelişkili veriler işaretlenir.</p><p><CircleCheck/> API anahtarları tarayıcıda tutulmaz.</p></div></div>}</>}
         <footer><span>© 2026 SKORZE AI</span><span>Football intelligence · Built for better decisions</span><span className="footer-status"><i/> DATA TRANSPARENCY FIRST</span></footer>
       </div>
     </main>
