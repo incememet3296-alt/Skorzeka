@@ -128,8 +128,7 @@ export default function ModelPerformance({ isAdmin = false }) {
             .order("kickoff_at", { ascending: false }).limit(100),
           isAdmin
             ? supabase.from("model_learning_snapshots").select("*").eq("model_name", "SKORZE AI Time-Weighted Dixon-Coles v4").order("evaluated_at", { ascending: false }).limit(20)
-            : Promise.resolve({ data: [], error: null }),
-          Promise.resolve({ data: null, error: null })
+            : Promise.resolve({ data: [], error: null })
         ]);
         if (predictionResult.error) throw predictionResult.error;
         if (failureResult.error) throw failureResult.error;
