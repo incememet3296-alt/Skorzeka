@@ -108,22 +108,22 @@ Deno.serve(async (req: Request) => {
     ]);
     if (!Array.isArray(bootstrap.teams) || !Array.isArray(fixtures)) throw new Error("FPL fixture/team response schema is invalid.");
 
-    // Player sync has already assigned each FPL club to one canonical internal team ID.
-    // Use that mapping to avoid alias collisions such as "Brentford" / "Brentford F.C.".
+    // FPL's numeric team IDs are stored on each player by the season sync.
+    // Map those IDs directly to the canonical internal team IDs resolved by player sync.
     const { data: mappedPlayers, error: mappedPlayersError } = await db.from("players")
-      .select("team_name,team_id").eq("provider", "fpl");
+      .select("team_id,raw_payload").eq("provider", "fpl");
     if (mappedPlayersError) throw mappedPlayersError;
-    const teamIdsByName = new Map<string,Set<string>>();
+    const internalIdsByFplTeam = new Map<number,Set<string>>();
     for (const player of mappedPlayers || []) {
-      if (!player.team_name || !player.team_id) continue;
-      const key = norm(player.team_name);
-      if (!teamIdsByName.has(key)) teamIdsByName.set(key, new Set());
-      teamIdsByName.get(key)!.add(player.team_id);
+      const fplTeamId = Number(player.raw_payload?.fpl_team_id);
+      if (!Number.isFinite(fplTeamId) || !player.team_id) continue;
+      if (!internalIdsByFplTeam.has(fplTeamId)) internalIdsByFplTeam.set(fplTeamId, new Set());
+      internalIdsByFplTeam.get(fplTeamId)!.add(player.team_id);
     }
-    const internalTeamMap = new Map<string,{id:string;fixtures:number}>();
-    for (const [key, ids] of teamIdsByName) {
-      if (ids.size === 1) internalTeamMap.set(key, { id: [...ids][0], fixtures: 0 });
-      else throw new Error("Ambiguous canonical FPL team mapping: " + key);
+    const fplTeamToInternal = new Map<number,string>();
+    for (const [fplTeamId, ids] of internalIdsByFplTeam) {
+      if (ids.size === 1) fplTeamToInternal.set(fplTeamId, [...ids][0]);
+      else throw new Error("Ambiguous canonical internal team ID for FPL team ID: " + fplTeamId);
     }
     const { data: leagueRows, error: leagueError } = await db.from("leagues")
       .select("id,name,country").eq("name", "Premier League").eq("country", "İngiltere").limit(2);
@@ -140,13 +140,9 @@ Deno.serve(async (req: Request) => {
       if (!page.data || page.data.length < 1000) break;
     }
     const fplTeamMap = new Map<number,string>();
-    const fplToInternal = new Map<number,string>();
+    const fplToInternal = new Map<number,string>(fplTeamToInternal);
     for (const team of bootstrap.teams) {
-      const id = Number(team.id);
-      const name = String(team.name || team.short_name || "");
-      fplTeamMap.set(id, name);
-      const internalId = internalTeamMap.get(norm(name))?.id;
-      if (internalId) fplToInternal.set(id, internalId);
+      fplTeamMap.set(Number(team.id), String(team.name || team.short_name || ""));
     }
     const matchesByPair = new Map<string,any[]>();
     for (const match of matchRows) {
@@ -267,10 +263,11 @@ Deno.serve(async (req: Request) => {
       history_rows_received: records.length,
       rows_linked_to_matches: linkedRows,
       rows_without_internal_match_link: records.length - linkedRows,
+      fpl_team_ids_mapped: fplTeamToInternal.size,
       cycle_complete: cycleComplete,
       cycle_completed_at: cycleComplete ? nowIso : (statusRow?.coverage?.cycle_completed_at || null),
       last_batch_at: nowIso,
-      limitation: "FPL per-player history is a public, undocumented interface; only finished fixtures with minutes > 0 are stored. Starting XI is not inferred from minutes and remains null.",
+      limitation: "FPL per-player history is a public, undocumented interface; numeric FPL team IDs are used for linking. Only finished fixtures with minutes > 0 are stored. Starting XI is not inferred from minutes and remains null.",
     };
     const { error: statusError } = await db.from("player_source_status").upsert({
       source, enabled: true, status: "success", last_attempt_at: nowIso, last_success_at: nowIso,
