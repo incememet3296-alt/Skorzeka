@@ -63,8 +63,8 @@ export default function ModelPerformance({ isAdmin = false }) {
         };
       };
       setBacktest({
-        training_matches: 84, validation_matches: 36, selected_team_weight: 1,
-        selection_status: "time_decayed_attack_defence",
+        training_matches: 84, validation_matches: 36,
+        selection_status: "current_season_form",
         markets: {
           one_x_two: combine("v5", "one_x_two"),
           over_under_2_5: combine("v5", "over_under_2_5"),
@@ -180,7 +180,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         <button className="btn-secondary" onClick={runBacktest} disabled={backtestLoading}><RefreshCw size={15} className={backtestLoading?"mp-spin":""}/>{backtestLoading?"Test ediliyor...":"Geriye dönük test"}</button>
       </div>
       {backtestError && <div className="mp-error"><AlertCircle size={15}/>{backtestError}</div>}
-      {backtest && <><div className="mp-backtest-meta">{backtest.training_matches} eğitim maçı · {backtest.validation_matches} ayrı doğrulama maçı · seçilen takım ağırlığı %{Math.round(backtest.selected_team_weight*100)} · {backtest.selection_status === "time_decayed_attack_defence" ? "Zaman ağırlıklı hücum/savunma modeli" : "Model doğrulama durumu"} · üç yıla kadar aynı lig geçmişi kullanıldı</div>
+      {backtest && <><div className="mp-backtest-meta">{backtest.training_matches} eğitim maçı · {backtest.validation_matches} ayrı doğrulama maçı · mevcut sezonun son 10 maçı, son 3 maça daha fazla ağırlık · eski sezonlar başlangıç verisi · üç yıla kadar aynı lig geçmişi kullanıldı</div>
         <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th><th>Lig baz Brier</th></tr></thead><tbody>
           {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
         </tbody></table></div>
