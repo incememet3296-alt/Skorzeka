@@ -196,6 +196,8 @@ Deno.serve(async (req: Request) => {
         const fixtureId = Number(item.fixture);
         if (!Number.isFinite(fixtureId) || !item.kickoff_time) continue;
         const fixture = fplFixtures.get(fixtureId);
+        // Store actual appearances only: ignore future/unplayed fixtures and unused substitutes.
+        if (!fixture || fixture.finished !== true || Number(item.minutes || 0) <= 0) continue;
         const matchId = internalMatchByFixture.get(fixtureId) || null;
         if (matchId) linkedRows++;
         records.push({
@@ -258,7 +260,7 @@ Deno.serve(async (req: Request) => {
       cycle_complete: cycleComplete,
       cycle_completed_at: cycleComplete ? nowIso : (statusRow?.coverage?.cycle_completed_at || null),
       last_batch_at: nowIso,
-      limitation: "FPL per-player history is a public, undocumented interface; starting XI is not inferred from minutes and remains null.",
+      limitation: "FPL per-player history is a public, undocumented interface; only finished fixtures with minutes > 0 are stored. Starting XI is not inferred from minutes and remains null.",
     };
     const { error: statusError } = await db.from("player_source_status").upsert({
       source, enabled: true, status: "success", last_attempt_at: nowIso, last_success_at: nowIso,
