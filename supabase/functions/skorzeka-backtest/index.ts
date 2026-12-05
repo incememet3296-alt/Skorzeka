@@ -37,22 +37,18 @@ function updateElo(ratings: Record<string,number>, m:any, homeAdvantage=55) {
 }
 function forecast(match:any, homeHistory:any[], awayHistory:any[], leagueHistory:any[], elo:Record<string,number>, modelWeight=0.2, minHistory=2) {
   if(homeHistory.length<minHistory||awayHistory.length<minHistory) return null;
-  let baseline=leagueHistory.slice(-250).reverse();
-  if(baseline.length<10) baseline=[...homeHistory.slice(-12),...awayHistory.slice(-12)];
-  const leagueHome=avg(baseline.map(m=>Number(m.home_score)));
-  const leagueAway=avg(baseline.map(m=>Number(m.away_score)));
+  const baseline=leagueHistory.slice(-250).reverse();
+  const leagueHome=baseline.length?avg(baseline.map(m=>Number(m.home_score))):1.45;
+  const leagueAway=baseline.length?avg(baseline.map(m=>Number(m.away_score))):1.15;
   const hVenue=homeHistory.filter(m=>m.home_team_id===match.home_team_id).slice(-12).reverse();
   const aVenue=awayHistory.filter(m=>m.away_team_id===match.away_team_id).slice(-12).reverse();
   const hRows=(hVenue.length>=3?hVenue:homeHistory.slice(-12).reverse());
   const aRows=(aVenue.length>=3?aVenue:awayHistory.slice(-12).reverse());
-  const h=weighted(hRows,match.home_team_id),a=weighted(aRows,match.away_team_id);
-  const shrink=(v:number,b:number,n:number)=>v*Math.min(n/10,0.8)+b*(1-Math.min(n/10,0.8));
-  const hGF=shrink(h.gf,leagueHome,h.n),hGA=shrink(h.ga,leagueAway,h.n);
-  const aGF=shrink(a.gf,leagueAway,a.n),aGA=shrink(a.ga,leagueHome,a.n);
-  const eloHome=elo[match.home_team_id]??1500,eloAway=elo[match.away_team_id]??1500;
-  const eloFactor=Math.max(0.88,Math.min(1.14,Math.exp((eloHome+55-eloAway)/400*0.18)));
-  const lambdaHome=Math.max(0.15,Math.min(4.5,leagueHome*(hGF/Math.max(leagueHome,0.25))*(aGA/Math.max(leagueHome,0.25))*eloFactor));
-  const lambdaAway=Math.max(0.15,Math.min(4.5,leagueAway*(aGF/Math.max(leagueAway,0.25))*(hGA/Math.max(leagueAway,0.25))/eloFactor));
+  const hRaw=homeHistory.length?weighted(hRows,match.home_team_id):{gf:leagueHome,ga:leagueAway,n:0};
+  const aRaw=awayHistory.length?weighted(aRows,match.away_team_id):{gf:leagueAway,ga:leagueHome,n:0};
+  const hGF=hRaw.gf,hGA=hRaw.ga,aGF=aRaw.gf,aGA=aRaw.ga;
+  const lambdaHome=Math.max(0.15,Math.min(4.5,leagueHome*(hGF/Math.max(leagueHome,0.25))*(aGA/Math.max(leagueHome,0.25))));
+  const lambdaAway=Math.max(0.15,Math.min(4.5,leagueAway*(aGF/Math.max(leagueAway,0.25))*(hGA/Math.max(leagueAway,0.25))));
   const maxGoals=12, matrix:number[][]=[];
   let total=0,home=0,draw=0,away=0,over=0,btts=0;
   const teamModelWeight=Math.max(0,Math.min(1,modelWeight));
@@ -133,35 +129,53 @@ Deno.serve(async(req:Request)=>{
   const from=body.from?new Date(body.from):new Date(Date.now()-180*86400000);
   const to=body.to?new Date(body.to):new Date();
   const limit=Math.max(20,Math.min(250,Number(body.limit)||150));
-  const modelWeight=Math.max(0,Math.min(1,Number.isFinite(Number(body.model_weight))?Number(body.model_weight):0.2));
-  const minHistory=Math.max(2,Math.min(8,Number(body.min_history)||2));
+  const modelWeight=0.7;
+  const minHistory=0;
   if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to)return json({error:"Tarih aralığı geçersiz."},400);
+  const {data:activeLeagues,error:leagueError}=await db.from("leagues").select("id,season").eq("is_active",true);
+  if(leagueError)return json({error:"Aktif lig sezonları alınamadı: "+leagueError.message},500);
+  const seasonByLeague=new Map<string,{key:string,start:Date,end:Date}>();
+  for(const league of activeLeagues||[]){
+    const raw=String(league.season||new Date().getUTCFullYear());
+    const matchYear=raw.match(/(20\\d{2})/);
+    const year=matchYear?Number(matchYear[1]):new Date().getUTCFullYear();
+    seasonByLeague.set(league.id,{key:raw,start:new Date(Date.UTC(year,6,1)),end:new Date(Date.UTC(year+1,6,1))});
+  }
+  if(!seasonByLeague.size)return json({error:"Aktif sezon tanımlı lig bulunamadı."},422);
+  const earliestSeasonStart=Math.min(...[...seasonByLeague.values()].map(s=>s.start.getTime()));
   const matches:any[]=[];
   for(let offset=0;offset<10000;offset+=1000){
     const {data,error}=await db.from("matches")
       .select("id,league_id,home_team_id,away_team_id,kickoff_at,home_score,away_score,status")
       .eq("status","finished").not("home_score","is",null).not("away_score","is",null)
+      .gte("kickoff_at",new Date(earliestSeasonStart).toISOString())
       .lt("kickoff_at",to.toISOString()).order("kickoff_at",{ascending:true}).range(offset,offset+999);
-    if(error)return json({error:"Geçmiş maçlar alınamadı: "+error.message},500);
+    if(error)return json({error:"Bu sezonun maçları alınamadı: "+error.message},500);
     matches.push(...(data||[]));
     if(!data||data.length<1000)break;
   }
-  if(!matches.length)return json({error:"Geriye dönük test için tamamlanmış maç bulunamadı."},422);
-  const teamHistory=new Map<string,any[]>(),leagueHistory=new Map<string,any[]>(),elo:Record<string,number>={};
+  const currentSeasonMatches=matches.filter(m=>{
+    const s=seasonByLeague.get(m.league_id);
+    const time=new Date(m.kickoff_at).getTime();
+    return !!s&&time>=s.start.getTime()&&time<s.end.getTime();
+  });
+  if(!currentSeasonMatches.length)return json({error:"Bu sezon için geriye dönük test edilecek tamamlanmış maç bulunamadı."},422);
+  const teamHistory=new Map<string,any[]>(),leagueHistory=new Map<string,any[]>();
   const market:any={oneXTwo:[],total:[],btts:[],baselineOneXTwo:[],baselineTotal:[],baselineBtts:[]};
   let tested=0,skipped=0;
   // Process equal kickoff timestamps as one batch so matches from the same
   // kickoff cannot leak into each other's pre-match history or league baseline.
-  for(let i=0;i<matches.length;){
-    const timestamp=matches[i].kickoff_at;
+  for(let i=0;i<currentSeasonMatches.length;){
+    const timestamp=currentSeasonMatches[i].kickoff_at;
     const batch:any[]=[];
-    while(i<matches.length&&matches[i].kickoff_at===timestamp){batch.push(matches[i]);i++;}
+    while(i<currentSeasonMatches.length&&currentSeasonMatches[i].kickoff_at===timestamp){batch.push(currentSeasonMatches[i]);i++;}
     for(const m of batch){
-      const homeRows=teamHistory.get(m.home_team_id)||[],awayRows=teamHistory.get(m.away_team_id)||[];
+      const homeKey=m.league_id+"|"+m.home_team_id,awayKey=m.league_id+"|"+m.away_team_id;
+      const homeRows=teamHistory.get(homeKey)||[],awayRows=teamHistory.get(awayKey)||[];
       const leagueRows=leagueHistory.get(m.league_id)||[];
       const kickoff=new Date(m.kickoff_at).getTime();
       if(kickoff>=from.getTime()&&kickoff<to.getTime()&&tested<limit){
-        const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,elo,modelWeight,minHistory);
+        const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,{},modelWeight,minHistory);
         if(p){
           const actual1=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
           const one=addScore(null,[p.home,p.draw,p.away],actual1);
@@ -183,10 +197,11 @@ Deno.serve(async(req:Request)=>{
     // add their final scores to team form, league averages and global Elo.
     for(const m of batch){
       if(m.home_score!==null&&m.away_score!==null){
-        for(const id of [m.home_team_id,m.away_team_id]){if(!teamHistory.has(id))teamHistory.set(id,[]);}
-        teamHistory.get(m.home_team_id).push(m);teamHistory.get(m.away_team_id).push(m);
+        const homeKey=m.league_id+"|"+m.home_team_id,awayKey=m.league_id+"|"+m.away_team_id;
+        if(!teamHistory.has(homeKey))teamHistory.set(homeKey,[]);
+        if(!teamHistory.has(awayKey))teamHistory.set(awayKey,[]);
+        teamHistory.get(homeKey).push(m);teamHistory.get(awayKey).push(m);
         if(m.league_id){if(!leagueHistory.has(m.league_id))leagueHistory.set(m.league_id,[]);leagueHistory.get(m.league_id).push(m);}
-        updateElo(elo,m);
       }
     }
   }
@@ -197,9 +212,10 @@ Deno.serve(async(req:Request)=>{
     reliability:binReliability(rows.flatMap(r=>r.reliability||[]))
   }:null;
   return json({
-    model:"Skorzeka Poisson-DixonColes-Elo chronological backtest",model_weight:modelWeight,min_history:minHistory,
+    model:"SKORZE AI current-season Poisson-DixonColes backtest",model_weight:modelWeight,min_history:minHistory,
     period:{from:from.toISOString(),to:to.toISOString()},
-    historical_matches_processed:matches.length,tested_matches:tested,skipped_insufficient_history:skipped,
+    season_policy:"Only current active-league season from July 1 of its season year; no previous-season matches loaded.",
+    current_season_matches_processed:currentSeasonMatches.length,tested_matches:tested,skipped_insufficient_history:skipped,
     markets:{one_x_two:summarize(market.oneXTwo),over_under_2_5:summarize(market.total),both_teams_to_score:summarize(market.btts)},
     league_baseline:{one_x_two:summarize(market.baselineOneXTwo),over_under_2_5:summarize(market.baselineTotal),both_teams_to_score:summarize(market.baselineBtts)},
     note:"Bu test geçmiş maçları kronolojik sırayla işler; her maç için yalnızca o tarihten önceki sonuçları kullanır. Test örneklemi ve veri kapsamı model başarısının garantisi değildir."
