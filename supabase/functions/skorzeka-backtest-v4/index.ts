@@ -91,7 +91,9 @@ Deno.serve(async(req:Request)=>{
   }
   let body:any={};try{body=await req.json();}catch{}
   const now=new Date(),to=body.to?new Date(body.to):now,from=body.from?new Date(body.from):new Date(to.getTime()-120*86400000);
-  const limit=Math.max(30,Math.min(150,Number(body.limit)||120));
+  const windowSize=Math.max(60,Math.min(150,Number(body.window_size)||120));
+  const batchSize=Math.max(1,Math.min(5,Number(body.batch_size)||5));
+  const offset=Math.max(0,Number(body.offset)||0);
   if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to)return json({error:"Geçersiz tarih aralığı."},400);
   const historyFrom=new Date(from.getTime()-1095*86400000).toISOString();
   const all:any[]=[];
@@ -102,10 +104,12 @@ Deno.serve(async(req:Request)=>{
     if(error)return json({error:"Geçmiş maçlar alınamadı: "+error.message},500);
     all.push(...(data||[]));if(!data||data.length<1000)break;
   }
-  const targets=all.filter(m=>new Date(m.kickoff_at)>=from&&new Date(m.kickoff_at)<to).slice(-limit);
-  if(targets.length<30)return json({error:"Güvenilir kronolojik test için en az 30 maç gerekli.",available_matches:targets.length},422);
+  const evaluationWindow=all.filter(m=>new Date(m.kickoff_at)>=from&&new Date(m.kickoff_at)<to).slice(-windowSize);
+  if(evaluationWindow.length<60)return json({error:"Güvenilir kronolojik test için en az 60 maç gerekli.",available_matches:evaluationWindow.length},422);
+  const targets=evaluationWindow.slice(offset,offset+batchSize);
+  if(!targets.length)return json({error:"Bu test aralığında istenen parti için maç yok.",evaluation_window_matches:evaluationWindow.length,offset},422);
   const v4={one:[],total:[],btts:[]},baseline={one:[],total:[],btts:[]};
-  const holdoutStart=Math.floor(targets.length*0.7);
+  const holdoutStart=Math.floor(evaluationWindow.length*0.7);
   for(let i=0;i<targets.length;i++){
     const m=targets[i];
     const history=all.filter(x=>x.league_id===m.league_id&&new Date(x.kickoff_at)<new Date(m.kickoff_at)&&new Date(x.kickoff_at)>=new Date(new Date(m.kickoff_at).getTime()-1095*86400000)).slice(-1200);
@@ -115,7 +119,8 @@ Deno.serve(async(req:Request)=>{
     const actualOne=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
     const actualTotal=Number(m.home_score)+Number(m.away_score)>=3?0:1;
     const actualBtts=m.home_score>0&&m.away_score>0?0:1;
-    if(i>=holdoutStart){
+    const globalIndex=offset+i;
+    if(globalIndex>=holdoutStart){
       v4.one.push(score([model.home,model.draw,model.away],actualOne));
       v4.total.push(score([model.over,model.under],actualTotal));
       v4.btts.push(score([model.btts,model.noBtts],actualBtts));
@@ -128,7 +133,7 @@ Deno.serve(async(req:Request)=>{
     model:"SKORZE AI Time-Weighted Dixon-Coles v4",
     evaluation:"Strict chronological holdout; each fixture only uses same-league results before its kickoff, max 3 years.",
     period:{from:from.toISOString(),to:to.toISOString()},
-    total_matches:targets.length,training_period_matches:holdoutStart,holdout_matches:targets.length-holdoutStart,
+    total_matches:evaluationWindow.length,training_period_matches:holdoutStart,holdout_matches:Math.max(0,evaluationWindow.length-holdoutStart),batch_offset:offset,batch_size:targets.length,
     half_life_days:210,regularization:0.18,minimum_team_sample_shrinkage:8,
     v4:{one_x_two:summarize(v4.one),over_under_2_5:summarize(v4.total),both_teams_to_score:summarize(v4.btts)},
     league_baseline:{one_x_two:summarize(baseline.one),over_under_2_5:summarize(baseline.total),both_teams_to_score:summarize(baseline.btts)},
@@ -139,7 +144,7 @@ Deno.serve(async(req:Request)=>{
     },
     warning:"Bu test yalnızca eldeki sonuç/fikstür verisini kapsar. Bahis oranı, doğrulanmış xG, kadro/ilk 11 ve sakatlık bilgisi test girdisi değildir. Daha iyi Brier daha düşük değerdir; tek başına kârlılık veya kesin doğruluk garantisi değildir."
   };
-  const {error:logError}=await db.from("data_sync_runs").insert({source:"v4_model_backtest",status:"success",events_seen:targets.length,events_inserted:0,events_updated:0,details:result});
+  const {error:logError}=await db.from("data_sync_runs").insert({source:"v4_model_backtest_batch",status:"success",events_seen:targets.length,events_inserted:0,events_updated:0,details:result});
   if(logError)return json({error:"Test tamamlandı fakat rapor kaydedilemedi: "+logError.message,result},500);
   return json(result);
 });
