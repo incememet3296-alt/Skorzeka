@@ -227,33 +227,25 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
           </div>
           {report && <div className={"mc-report " + (report.error ? "failed" : "")}>
             {report.error ? <><AlertCircle size={15}/><span>{report.error}</span></> : <>
-              <div className="mc-report-title"><BarChart3 size={15}/><b>SKORZE AI olasılık raporu</b><span>Veri kapsam puanı: %{report.metrics.data_coverage ?? "—"}</span></div>
-              <div className="mc-report-extra"><span>Takım örneklemi <b>{report.metrics.recent_form?.home?.matches ?? 0} / {report.metrics.recent_form?.away?.matches ?? 0} maç</b></span><span>Lig örneklemi <b>{report.metrics.league_sample ?? 0} maç</b></span><span>İstatistikli maç <b>{report.metrics.match_statistics?.home?.matches_with_statistics ?? 0} / {report.metrics.match_statistics?.away?.matches_with_statistics ?? 0}</b></span></div>
+              <div className="mc-report-title"><BarChart3 size={15}/><b>Maç analizi</b></div>
               <div className="mc-probs">
-                <div><small>1 · {match.home?.name}</small><b>%{report.probabilities.home_win}</b></div>
-                <div><small>X · Beraberlik</small><b>%{report.probabilities.draw}</b></div>
-                <div><small>2 · {match.away?.name}</small><b>%{report.probabilities.away_win}</b></div>
+                <div><small>1 · ${match.home?.name}</small><b>%${report.probabilities.home_win}</b></div>
+                <div><small>X · Beraberlik</small><b>%${report.probabilities.draw}</b></div>
+                <div><small>2 · ${match.away?.name}</small><b>%${report.probabilities.away_win}</b></div>
               </div>
-              <div className="mc-report-extra"><span>2,5 Üst <b>%{report.probabilities.over_2_5}</b></span><span>Karşılıklı gol <b>%{report.probabilities.btts_yes}</b></span><span>Gol beklentisi (model) <b>{report.metrics.expected_goals.home} - {report.metrics.expected_goals.away}</b></span></div>
-              {report.metrics.fixture_load && <div className="mc-report-extra">
-                <span>Dinlenme (gün) <b>{report.metrics.fixture_load.home.rest_days ?? "—"} / {report.metrics.fixture_load.away.rest_days ?? "—"}</b></span>
-                <span>Son 14 gün maç <b>{report.metrics.fixture_load.home.matches_last_14_days} / {report.metrics.fixture_load.away.matches_last_14_days}</b></span>
-                <span>Son 30 gün maç <b>{report.metrics.fixture_load.home.matches_last_30_days} / {report.metrics.fixture_load.away.matches_last_30_days}</b></span>
-                <span>İkili rekabet (son 5) <b>{report.metrics.head_to_head?.home_team_wins ?? 0} / {report.metrics.head_to_head?.draws ?? 0} / {report.metrics.head_to_head?.away_team_wins ?? 0}</b></span>
-              </div>}
-              {report.metrics.match_statistics && <div className="mc-report-extra">
-                <span>Şut <b>{report.metrics.match_statistics.home.shots ?? "—"} / {report.metrics.match_statistics.away.shots ?? "—"}</b></span>
-                <span>İsabetli şut <b>{report.metrics.match_statistics.home.shots_on_target ?? "—"} / {report.metrics.match_statistics.away.shots_on_target ?? "—"}</b></span>
-                <span>Korner <b>{report.metrics.match_statistics.home.corners ?? "—"} / {report.metrics.match_statistics.away.corners ?? "—"}</b></span>
-                <span>İstatistikli maç <b>{report.metrics.match_statistics.home.matches_with_statistics} / {report.metrics.match_statistics.away.matches_with_statistics}</b></span>
-              </div>}
-              {report.metrics.player_availability?.supported ? <div className="mc-player-availability">
-                <b>Oyuncu durumu · Premier League kaynağı</b>
-                {["home","away"].map((side,index)=><div key={side}><span>{index===0?"Ev sahibi":"Deplasman"}:</span> {(report.metrics.player_availability[side]||[]).length ? report.metrics.player_availability[side].map(player=><small key={player.player_name}>{player.player_name} · {{injured:"Sakat",doubtful:"Şüpheli",suspended:"Cezalı",unavailable:"Uygun değil"}[player.availability_status]||"Durumu belirsiz"}{player.chance_of_playing!==null?" · %"+player.chance_of_playing:""}</small>) : <small>Bu kaynakta kayıtlı eksik oyuncu bilgisi yok.</small>}</div>)}
-                <small className="mc-player-note">{report.metrics.player_availability.note}</small>
-              </div> : <small className="mc-model-note">Oyuncu eksikleri: bu lig için doğrulanmış ücretsiz veri kaynağı bağlı değil.</small>}
-              <div className="mc-top-scores">En olası skorlar: {(report.metrics.top_scores || []).slice(0,3).map(s => s.score + " (%" + s.probability + ")").join(" · ")}</div>
-              <small className="mc-model-note">Poisson + Dixon–Coles · %70 bu sezon takım performansı / %30 bu sezon lig ortalaması. Veri kapsam puanı tahminin doğru çıkma yüzdesi değildir. Gol beklentisi sağlayıcı xG verisi değil, model hesabıdır. Geçmiş sezonlar kullanılmaz; yalnızca başlamamış maçlar analiz edilir.</small>
+              <div className="mc-analysis-markets">
+                <div><span>2,5 Gol Üst</span><b>%${report.probabilities.over_2_5}</b></div>
+                <div><span>2,5 Gol Alt</span><b>%${report.probabilities.under_2_5}</b></div>
+                <div><span>İlk yarıda gol</span><b>%${report.probabilities.first_half_goal ?? "—"}</b></div>
+                <div><span>İlk yarı golsüz</span><b>%${report.probabilities.first_half_no_goal ?? "—"}</b></div>
+                <div><span>Karşılıklı gol</span><b>%${report.probabilities.btts_yes}</b></div>
+                <div><span>Model gol beklentisi</span><b>${report.metrics.expected_goals.home} – ${report.metrics.expected_goals.away}</b></div>
+              </div>
+              <div className="mc-top-score">
+                <small>EN OLASI TAM SKOR</small>
+                <strong>${report.metrics.top_scores?.[0]?.score?.replace("-", " – ") || "—"}</strong>
+                <span>${report.metrics.top_scores?.[0]?.probability != null ? "%" + report.metrics.top_scores[0].probability : "Olasılık hesaplanamadı"}</span>
+              </div>
             </>}
           </div>}
         </article>;
