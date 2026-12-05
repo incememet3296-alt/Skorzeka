@@ -346,7 +346,7 @@ Deno.serve(async (req: Request) => {
           expected_assists: sumKnown(summaries.map((p: any) => p.expected_assists)),
           top_contributors: summaries.sort((a: any, b: any) => b.score - a.score).slice(0, 6).map(({ score, ...p }: any) => p),
           window: "Her oyuncunun maç başına son 5 görünümü; yalnızca başlama saatinden önceki 180 gün.",
-          note: "Kapsam, geçmişi alınmış oyuncularla sınırlıdır; ilk 11 tahmini değildir ve henüz gol olasılıklarına ağırlık verilmez.",
+          note: "Kapsam, geçmişi alınmış oyuncularla sınırlıdır; ilk 11 tahmini değildir. Son 5 maç görünümü, eksik oyuncu katkısının hesaplanmasında sınırlı etkiyle kullanılır.",
         };
       };
       homePlayerRecentForm = summarizePlayerRecentForm(match.home_team_id);
@@ -580,7 +580,7 @@ Deno.serve(async (req: Request) => {
       home: homePlayerImpact, away: awayPlayerImpact,
       recent_form: { home: homePlayerRecentForm, away: awayPlayerRecentForm },
       history_sync: playerHistorySync,
-      note: "Sezon xG/xA ve uygunluk bilgisi Premier League gol beklentisine en fazla %6 sınırlı etki yapar. Son 5 oyuncu görünümü yalnızca açıklayıcı bağlamdır; yeterli örnek ve kronolojik geriye dönük test tamamlanmadan olasılıklara eklenmez. Diğer liglerde oyuncu etkisi uygulanmaz."
+      note: "Sezon xG/xA, güncel sakatlık/ceza ve mevcutsa son 5 maç oyuncu xG/xA formu, eksik oyuncu katkı payını hesaplar. Takım gol beklentisine etkisi en fazla %6 ile sınırlıdır; doğrulanmış ilk 11 değildir. Diğer liglerde oyuncu etkisi uygulanmaz."
     },
     season: { key: seasonText, start: seasonStartIso, end: seasonEnd.toISOString(), matches_used: homeHistory.length + awayHistory.length, previous_seasons_used: true, previous_seasons_role: "stabilizing_prior_only", historical_window_years: 3 },
     top_scores: scores.slice(0, 5),
