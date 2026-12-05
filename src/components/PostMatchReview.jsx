@@ -39,8 +39,8 @@ export default function PostMatchReview() {
       }
       rows.sort((a,b)=>new Date(b.kickoff_at)-new Date(a.kickoff_at));
       const latestRows = rows.slice(0,100);
-      const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id,m.away_team_id]))];
-      const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
+      const teamIds = [...new Set(latestRows.flatMap(m => [m.home_team_id,m.away_team_id]))];
+      const leagueIds = [...new Set(latestRows.map(m => m.league_id).filter(Boolean))];
       const [teamRes, leagueRes, predictionRes, eventRes] = await Promise.all([
         teamIds.length ? supabase.from("teams").select("id,name").in("id",teamIds) : Promise.resolve({data:[],error:null}),
         leagueIds.length ? supabase.from("leagues").select("id,name").in("id",leagueIds) : Promise.resolve({data:[],error:null}),
