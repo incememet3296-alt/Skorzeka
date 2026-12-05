@@ -154,7 +154,7 @@ Deno.serve(async(req:Request)=>{
     }
   }
   const result={
-    model:"SKORZE AI Time-Weighted Dixon-Coles v5",
+    model:"SKORZE AI Current-Season Adaptive Dixon-Coles v5",
     evaluation:"Strict chronological holdout; each fixture only uses same-league results before its kickoff, max 3 years.",
     period:{from:from.toISOString(),to:to.toISOString()},
     total_matches:evaluationWindow.length,training_period_matches:holdoutStart,holdout_matches:Math.max(0,evaluationWindow.length-holdoutStart),batch_offset:offset,batch_size:targets.length,
