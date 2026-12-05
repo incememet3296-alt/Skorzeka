@@ -227,13 +227,14 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
           </div>
           {report && <div className={"mc-report " + (report.error ? "failed" : "")}>
             {report.error ? <><AlertCircle size={15}/><span>{report.error}</span></> : <>
-              <div className="mc-report-title"><BarChart3 size={15}/><b>Skorzeka olasılık raporu</b><span>Veri kapsamı: %{report.metrics.data_coverage ?? report.confidence}</span></div>
+              <div className="mc-report-title"><BarChart3 size={15}/><b>SKORZE AI olasılık raporu</b><span>Veri kapsam puanı: %{report.metrics.data_coverage ?? "—"}</span></div>
+              <div className="mc-report-extra"><span>Takım örneklemi <b>{report.metrics.recent_form?.home?.matches ?? 0} / {report.metrics.recent_form?.away?.matches ?? 0} maç</b></span><span>Lig örneklemi <b>{report.metrics.league_sample ?? 0} maç</b></span><span>İstatistikli maç <b>{report.metrics.match_statistics?.home?.matches_with_statistics ?? 0} / {report.metrics.match_statistics?.away?.matches_with_statistics ?? 0}</b></span></div>
               <div className="mc-probs">
                 <div><small>1 · {match.home?.name}</small><b>%{report.probabilities.home_win}</b></div>
                 <div><small>X · Beraberlik</small><b>%{report.probabilities.draw}</b></div>
                 <div><small>2 · {match.away?.name}</small><b>%{report.probabilities.away_win}</b></div>
               </div>
-              <div className="mc-report-extra"><span>2,5 Üst <b>%{report.probabilities.over_2_5}</b></span><span>Karşılıklı gol <b>%{report.probabilities.btts_yes}</b></span><span>Model gol tahmini <b>{report.metrics.expected_goals.home} - {report.metrics.expected_goals.away}</b></span></div>
+              <div className="mc-report-extra"><span>2,5 Üst <b>%{report.probabilities.over_2_5}</b></span><span>Karşılıklı gol <b>%{report.probabilities.btts_yes}</b></span><span>Gol beklentisi (model) <b>{report.metrics.expected_goals.home} - {report.metrics.expected_goals.away}</b></span></div>
               {report.metrics.fixture_load && <div className="mc-report-extra">
                 <span>Dinlenme (gün) <b>{report.metrics.fixture_load.home.rest_days ?? "—"} / {report.metrics.fixture_load.away.rest_days ?? "—"}</b></span>
                 <span>Son 14 gün maç <b>{report.metrics.fixture_load.home.matches_last_14_days} / {report.metrics.fixture_load.away.matches_last_14_days}</b></span>
@@ -252,7 +253,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                 <small className="mc-player-note">{report.metrics.player_availability.note}</small>
               </div> : <small className="mc-model-note">Oyuncu eksikleri: bu lig için doğrulanmış ücretsiz veri kaynağı bağlı değil.</small>}
               <div className="mc-top-scores">En olası skorlar: {(report.metrics.top_scores || []).slice(0,3).map(s => s.score + " (%" + s.probability + ")").join(" · ")}</div>
-              <small className="mc-model-note">Poisson + Dixon–Coles · %70 bu sezon takım performansı / %30 bu sezon lig ortalaması. Geçmiş sezonlar kullanılmaz. Canlı ve başlamış maçlara analiz yapılmaz.</small>
+              <small className="mc-model-note">Poisson + Dixon–Coles · %70 bu sezon takım performansı / %30 bu sezon lig ortalaması. Veri kapsam puanı tahminin doğru çıkma yüzdesi değildir. Gol beklentisi sağlayıcı xG verisi değil, model hesabıdır. Geçmiş sezonlar kullanılmaz; yalnızca başlamamış maçlar analiz edilir.</small>
             </>}
           </div>}
         </article>;
