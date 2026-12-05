@@ -262,6 +262,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                 <div className={predictionClass(report, "btts", "yes")}><span>Karşılıklı gol</span><b>%{report.probabilities?.btts_yes ?? "—"}</b></div>
                 <div><span>Model gol beklentisi</span><b>{report.metrics?.expected_goals?.home ?? "—"} – {report.metrics?.expected_goals?.away ?? "—"}</b></div>
               </div>
+              <div className="mc-prediction-legend"><span><i className="won"/> Doğru tahmin</span><span><i className="lost"/> Yanlış tahmin</span><span><i/> Henüz sonuçlanmadı</span></div>
               <div className="mc-top-score">
                 <small>ANALİZİN EN OLASI TAM SKORU</small>
                 <strong>{report.metrics?.top_scores?.[0]?.score?.replace("-", " – ") || "—"}</strong>
