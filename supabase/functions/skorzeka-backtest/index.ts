@@ -170,7 +170,7 @@ Deno.serve(async(req:Request)=>{
     const batch:any[]=[];
     while(i<currentSeasonMatches.length&&currentSeasonMatches[i].kickoff_at===timestamp){batch.push(currentSeasonMatches[i]);i++;}
     for(const m of batch){
-      const homeKey=m.league_id+"|"+m.home_team_id,awayKey=m.league_id+"|"+m.away_team_id;
+      const homeKey=m.home_team_id,awayKey=m.away_team_id;
       const homeRows=teamHistory.get(homeKey)||[],awayRows=teamHistory.get(awayKey)||[];
       const leagueRows=leagueHistory.get(m.league_id)||[];
       const kickoff=new Date(m.kickoff_at).getTime();
@@ -194,10 +194,10 @@ Deno.serve(async(req:Request)=>{
       }
     }
     // Only after all forecasts at this exact kickoff have been produced do we
-    // add their final scores to team form, league averages and global Elo.
+    // add final scores to current-season team form and the competition's league average.
     for(const m of batch){
       if(m.home_score!==null&&m.away_score!==null){
-        const homeKey=m.league_id+"|"+m.home_team_id,awayKey=m.league_id+"|"+m.away_team_id;
+        const homeKey=m.home_team_id,awayKey=m.away_team_id;
         if(!teamHistory.has(homeKey))teamHistory.set(homeKey,[]);
         if(!teamHistory.has(awayKey))teamHistory.set(awayKey,[]);
         teamHistory.get(homeKey).push(m);teamHistory.get(awayKey).push(m);
@@ -212,7 +212,7 @@ Deno.serve(async(req:Request)=>{
     reliability:binReliability(rows.flatMap(r=>r.reliability||[]))
   }:null;
   return json({
-    model:"SKORZE AI current-season Poisson-DixonColes backtest",model_weight:modelWeight,min_history:minHistory,
+    model:"SKORZE AI current-season Poisson-DixonColes backtest (all team competitions)",model_weight:modelWeight,min_history:minHistory,
     period:{from:from.toISOString(),to:to.toISOString()},
     season_policy:"Only current active-league season from July 1 of its season year; no previous-season matches loaded.",
     current_season_matches_processed:currentSeasonMatches.length,tested_matches:tested,skipped_insufficient_history:skipped,
