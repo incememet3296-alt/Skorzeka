@@ -128,6 +128,7 @@ Deno.serve(async (req: Request) => {
         source_updated_at: now,
         synced_at: now,
         raw_payload: {
+          fpl_team_id: Number(e.team),
           status: e.status,
           news: e.news || "",
           chance_of_playing_next_round: e.chance_of_playing_next_round ?? null,
