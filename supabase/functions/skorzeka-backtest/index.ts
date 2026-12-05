@@ -117,7 +117,7 @@ Deno.serve(async(req:Request)=>{
   const from=body.from?new Date(body.from):new Date(Date.now()-180*86400000);
   const to=body.to?new Date(body.to):new Date();
   const limit=Math.max(20,Math.min(250,Number(body.limit)||150));
-  const modelWeight=0.7;
+  const candidateWeights=[0,0.25,0.4,0.55,0.7,0.85,1];
   const minHistory=0;
   if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to)return json({error:"Tarih aralığı geçersiz."},400);
   const {data:activeLeagues,error:leagueError}=await db.from("leagues").select("id,season").eq("is_active",true);
@@ -125,7 +125,7 @@ Deno.serve(async(req:Request)=>{
   const seasonByLeague=new Map<string,{key:string,start:Date,end:Date}>();
   for(const league of activeLeagues||[]){
     const raw=String(league.season||new Date().getUTCFullYear());
-    const matchYear=raw.match(/(20\d{2})/);
+    const matchYear=raw.match(/(20\\d{2})/);
     const year=matchYear?Number(matchYear[1]):new Date().getUTCFullYear();
     seasonByLeague.set(league.id,{key:raw,start:new Date(Date.UTC(year,6,1)),end:new Date(Date.UTC(year+1,6,1))});
   }
@@ -149,8 +149,13 @@ Deno.serve(async(req:Request)=>{
   });
   if(!currentSeasonMatches.length)return json({error:"Bu sezon için geriye dönük test edilecek tamamlanmış maç bulunamadı."},422);
   const teamHistory=new Map<string,any[]>(),leagueHistory=new Map<string,any[]>();
-  const market:any={oneXTwo:[],total:[],btts:[],baselineOneXTwo:[],baselineTotal:[],baselineBtts:[]};
+  const candidateBuckets=new Map<number,any>();
+  for(const weight of candidateWeights) candidateBuckets.set(weight,{
+    train:{oneXTwo:[],total:[],btts:[]},
+    validation:{oneXTwo:[],total:[],btts:[]}
+  });
   let tested=0,skipped=0;
+  const splitAt=Math.max(1,Math.floor(limit*0.7));
   // Process equal kickoff timestamps as one batch so matches from the same
   // kickoff cannot leak into each other's pre-match history or league baseline.
   for(let i=0;i<currentSeasonMatches.length;){
@@ -163,22 +168,24 @@ Deno.serve(async(req:Request)=>{
       const leagueRows=leagueHistory.get(m.league_id)||[];
       const kickoff=new Date(m.kickoff_at).getTime();
       if(kickoff>=from.getTime()&&kickoff<to.getTime()&&tested<limit){
-        const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,modelWeight,minHistory);
-        if(p){
-          const actual1=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
+        const split=tested<splitAt?"train":"validation";
+        let produced=false;
+        const actual1=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
+        const actualTotal=Number(m.home_score)+Number(m.away_score)>=3?0:1;
+        const actualBtts=m.home_score>0&&m.away_score>0?0:1;
+        for(const weight of candidateWeights){
+          const p=forecast(m,homeRows.slice(-12),awayRows.slice(-12),leagueRows,weight,minHistory);
+          if(!p) continue;
+          produced=true;
+          const bucket=candidateBuckets.get(weight)[split];
           const one=addScore(null,[p.home,p.draw,p.away],actual1);
-          const actualTotal=Number(m.home_score)+Number(m.away_score)>=3?0:1;
           const totalScore=addScore(null,[p.over,p.under],actualTotal);
-          const actualBtts=m.home_score>0&&m.away_score>0?0:1;
           const bttsScore=addScore(null,[p.btts,p.noBtts],actualBtts);
-          market.oneXTwo.push({...one,reliability:[{p:p.home,y:actual1===0?1:0},{p:p.draw,y:actual1===1?1:0},{p:p.away,y:actual1===2?1:0}]});
-          market.total.push({...totalScore,reliability:[{p:p.over,y:actualTotal===0?1:0}]});
-          market.btts.push({...bttsScore,reliability:[{p:p.btts,y:actualBtts===0?1:0}]});
-          market.baselineOneXTwo.push(addScore(null,[p.baseline.home,p.baseline.draw,p.baseline.away],actual1));
-          market.baselineTotal.push(addScore(null,[p.baseline.over,p.baseline.under],actualTotal));
-          market.baselineBtts.push(addScore(null,[p.baseline.btts,p.baseline.noBtts],actualBtts));
-          tested++;
-        }else skipped++;
+          bucket.oneXTwo.push({...one,reliability:[{p:p.home,y:actual1===0?1:0},{p:p.draw,y:actual1===1?1:0},{p:p.away,y:actual1===2?1:0}]});
+          bucket.total.push({...totalScore,reliability:[{p:p.over,y:actualTotal===0?1:0}]});
+          bucket.btts.push({...bttsScore,reliability:[{p:p.btts,y:actualBtts===0?1:0}]});
+        }
+        if(produced) tested++; else skipped++;
       }
     }
     // Only after all forecasts at this exact kickoff have been produced do we
@@ -199,13 +206,52 @@ Deno.serve(async(req:Request)=>{
     log_loss:Number((avg(rows.map(r=>r.logLoss))).toFixed(4)),
     reliability:binReliability(rows.flatMap(r=>r.reliability||[]))
   }:null;
+  const evaluate=(weight:number)=>{
+    const bucket=candidateBuckets.get(weight);
+    const v=bucket.validation,t=bucket.train;
+    const summaries=[v.oneXTwo,v.total,v.btts].map(rows=>rows.length?avg(rows.map((r:any)=>r.brier)):null).filter((x:any)=>x!==null);
+    const validationSamples=Math.min(v.oneXTwo.length,v.total.length,v.btts.length);
+    return {
+      team_weight:weight,training_samples:t.oneXTwo.length,validation_samples:validationSamples,
+      validation_brier:summaries.length?Number(avg(summaries).toFixed(6)):null,
+      validation_accuracy:Number(avg([v.oneXTwo,v.total,v.btts].filter(rows=>rows.length).map(rows=>rows.filter((r:any)=>r.correct).length/rows.length*100)).toFixed(2))
+    };
+  };
+  const candidateEvaluations=candidateWeights.map(evaluate);
+  const baselineEvaluation=candidateEvaluations.find((x:any)=>x.team_weight===0);
+  const eligible=candidateEvaluations.filter((x:any)=>x.validation_samples>=50&&x.validation_brier!==null);
+  eligible.sort((a:any,b:any)=>a.validation_brier-b.validation_brier);
+  const best=eligible[0]||baselineEvaluation;
+  const selected=best&&baselineEvaluation&&best.team_weight!==0&&best.validation_brier<=baselineEvaluation.validation_brier-0.002?best:baselineEvaluation;
+  const selectedWeight=selected?.team_weight??0;
+  const selectedBucket=candidateBuckets.get(selectedWeight);
+  const runtimeStatus=selected&&selected.validation_samples>=50?(selectedWeight===0?"baseline_guard":"candidate_selected"):"insufficient_validation";
+  const runtimeConfig={
+    model_name:"SKORZE AI Season Poisson-DC v3 (adaptive)",active_team_weight:selectedWeight,
+    training_samples:selected?.training_samples||0,validation_samples:selected?.validation_samples||0,
+    validation_brier:selected?.validation_brier??null,baseline_validation_brier:baselineEvaluation?.validation_brier??null,
+    status:runtimeStatus,
+    details:{
+      candidate_evaluations:candidateEvaluations,
+      selection_rule:"70% chronological training / 30% later holdout. A team-weight candidate is activated only when it improves combined holdout Brier by at least 0.002 against the pure league baseline and has at least 50 validation matches.",
+      selected_team_weight:selectedWeight,baseline_weight:0,tested_matches:tested
+    },
+    updated_at:new Date().toISOString()
+  };
+  const {error:configError}=await db.from("model_runtime_config").upsert(runtimeConfig,{onConflict:"model_name"});
+  if(configError)return json({error:"Test tamamlandı ancak güvenli model ayarı kaydedilemedi: "+configError.message},500);
+  const validation=selectedBucket.validation;
+  const baselineBucket=candidateBuckets.get(0).validation;
   return json({
-    model:"SKORZE AI current-season Poisson-DixonColes backtest (all team competitions)",model_weight:modelWeight,min_history:minHistory,
+    model:"SKORZE AI adaptive Poisson-DixonColes chronological holdout",
+    model_weight:selectedWeight,selected_team_weight:selectedWeight,min_history:minHistory,
     period:{from:from.toISOString(),to:to.toISOString()},
     season_policy:"Only current active-league season from July 1 of its season year; no previous-season matches loaded.",
     current_season_matches_processed:currentSeasonMatches.length,tested_matches:tested,skipped_insufficient_history:skipped,
-    markets:{one_x_two:summarize(market.oneXTwo),over_under_2_5:summarize(market.total),both_teams_to_score:summarize(market.btts)},
-    league_baseline:{one_x_two:summarize(market.baselineOneXTwo),over_under_2_5:summarize(market.baselineTotal),both_teams_to_score:summarize(market.baselineBtts)},
-    note:"Bu test geçmiş maçları kronolojik sırayla işler; her maç için yalnızca o tarihten önceki sonuçları kullanır. Test örneklemi ve veri kapsamı model başarısının garantisi değildir."
+    training_matches:selected?.training_samples||0,validation_matches:selected?.validation_samples||0,selection_status:runtimeStatus,
+    candidate_evaluations:candidateEvaluations,
+    markets:{one_x_two:summarize(validation.oneXTwo),over_under_2_5:summarize(validation.total),both_teams_to_score:summarize(validation.btts)},
+    league_baseline:{one_x_two:summarize(baselineBucket.oneXTwo),over_under_2_5:summarize(baselineBucket.total),both_teams_to_score:summarize(baselineBucket.btts)},
+    note:"Ağırlık yalnızca kronolojik olarak ayrılmış sonraki dönem doğrulama maçlarında lig baz çizgisini en az 0.002 Brier puanı geçerse etkinleştirilir. Aksi durumda güvenli lig baz çizgisi ağırlığı 0 kullanılır."
   });
 });
