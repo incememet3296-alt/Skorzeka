@@ -182,7 +182,12 @@ Deno.serve(async (req: Request) => {
   const matrix: number[][] = [];
   let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0;
   const maxGoals = 12;
-  const teamModelWeight = 0.7;
+  const modelName = "SKORZE AI Season Poisson-DC v3 (adaptive)";
+  const { data: runtimeConfig, error: runtimeConfigError } = await db.from("model_runtime_config")
+    .select("active_team_weight,status,training_samples,validation_samples,validation_brier,baseline_validation_brier")
+    .eq("model_name", modelName).maybeSingle();
+  if (runtimeConfigError) return json({ error: "Model ayarları okunamadı: " + runtimeConfigError.message }, 500);
+  const teamModelWeight = Math.max(0, Math.min(1, Number(runtimeConfig?.active_team_weight ?? 0)));
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
     let p = poisson(homeLambda, hg) * poisson(awayLambda, ag);
     const rho = -0.06;
@@ -300,7 +305,7 @@ Deno.serve(async (req: Request) => {
   };
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
-    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorze AI gol modeli; %70 bu sezon takım performansı + %30 bu sezon lig ortalaması. Sağlayıcı xG verisi değildir." },
+    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Skorze AI gol modeli; %" + Math.round(teamModelWeight * 100) + " bu sezon takım performansı + %" + Math.round((1 - teamModelWeight) * 100) + " bu sezon lig ortalaması. Sağlayıcı xG verisi değildir." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, venue_split_used: useAwayVenue, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     fixture_load: { home: homeFixtureLoad, away: awayFixtureLoad, note: "Dinlenme ve maç yoğunluğu yalnızca kayıtlı geçmiş maçlardan hesaplanır; seyahat mesafesi ve antrenman yükü dahil değildir. Bu bağlam verileri henüz olasılık ağırlığına eklenmez." },
     head_to_head: h2h,
@@ -316,8 +321,8 @@ Deno.serve(async (req: Request) => {
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     data_coverage_details: dataCoverageDetails,
-    model_weights: { team_performance: 0.7, current_season_league_average: 0.3 },
-    model_note: "Poisson + Dixon–Coles. Takım performansı bu sezon oynanan tüm organizasyonlardaki tamamlanmış maçlardan (%70), lig ortalaması analiz edilen organizasyonun bu sezon maçlarından (%30) hesaplanır. Geçmiş sezon ve canlı maç verisi kullanılmaz."
+    model_weights: { team_performance: teamModelWeight, current_season_league_average: 1 - teamModelWeight, selection_status: runtimeConfig?.status || "baseline_guard", validation_samples: Number(runtimeConfig?.validation_samples || 0), validation_brier: runtimeConfig?.validation_brier ?? null, baseline_validation_brier: runtimeConfig?.baseline_validation_brier ?? null },
+    model_note: "Poisson + Dixon–Coles. Takım performansı ağırlığı kronolojik doğrulama testleriyle seçilir (%" + Math.round(teamModelWeight * 100) + "); kalan ağırlık aynı lig/sezon ortalamasıdır. Geçmiş sezon ve canlı maç verisi kullanılmaz."
   };
   // All displayed markets are derived from the same coherent score distribution.
   // We retain historical miss diagnostics, but do not independently recalibrate markets
@@ -333,7 +338,7 @@ Deno.serve(async (req: Request) => {
   summary = homeTeam.name + " - " + awayTeam.name + ": en olası skor " + scores[0].score + ".";
 
   const { data: run, error: runError } = await db.from("analysis_runs").insert({
-    match_id: match.id, model_name: "SKORZE AI Season Poisson-DC v2 (70/30)", analysis_type: "pre_match",
+    match_id: match.id, model_name: modelName, analysis_type: "pre_match",
     summary, probabilities, metrics, confidence, status: "completed"
   }).select("id,created_at").single();
   if (runError || !run) return json({ error: "Analiz kaydedilemedi: " + (runError?.message || "bilinmeyen hata") }, 500);
