@@ -158,9 +158,11 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
       const kickoff = m.kickoff_at ? new Date(m.kickoff_at) : null;
       const weekMatch = mode !== "prematch" || (kickoff && kickoff >= week.start && kickoff < week.end);
       const dateMatch = !dateFilter || (m.kickoff_at || "").slice(0,10) === dateFilter;
-      return queryMatch && weekMatch && dateMatch;
+      // Prematch screen must contain only future fixtures that are still scheduled.
+      const unplayedOnly = mode !== "prematch" || (m.status === "scheduled" && kickoff && kickoff.getTime() > Date.now());
+      return queryMatch && weekMatch && dateMatch && unplayedOnly;
     }).sort((a, b) => {
-      // Oynanmamış/canlı maçlar önce; tamamlanan sonuçlar listenin altında.
+      // Maç merkezi sıralaması; maç analizi ekranında yalnızca oynanmamış maçlar kalır.
       const finishedOrder = Number(isFinishedMatch(a)) - Number(isFinishedMatch(b));
       if (finishedOrder) return finishedOrder;
       return new Date(a.kickoff_at || 0) - new Date(b.kickoff_at || 0);
@@ -174,7 +176,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
       <div>
         <div className="mc-eyebrow">{isAnalysis ? "PRE-MATCH INTELLIGENCE" : isSaved ? "PERSONAL WATCHLIST" : "MATCH CENTER / FİKSTÜR"}</div>
         <h1>{isAnalysis ? <>Maç <em>analizi.</em></> : isSaved ? <>Takip <em>listem.</em></> : <>Maç <em>merkezi.</em></>}</h1>
-        <p>{isAnalysis ? "Yalnızca bu hafta oynanacak karşılaşmalar. Oynanmamış maçlar üstte, tamamlanan maçların sonuçları listenin altında gösterilir." : isSaved ? "Takip ettiğin karşılaşmaları burada görüntüle ve istediğinde analiz et." : "Ücretsiz kaynaklardan alınan fikstürleri incele ve karşılaşmaları analiz et."}</p>
+        <p>{isAnalysis ? "Yalnızca bu hafta başlayacak ve henüz oynanmamış maçlar gösterilir. Tamamlanan ve başlamış maçlar analiz listesine alınmaz." : isSaved ? "Takip ettiğin karşılaşmaları burada görüntüle ve istediğinde analiz et." : "Ücretsiz kaynaklardan alınan fikstürleri incele ve karşılaşmaları analiz et."}</p>
       </div>
       <div className="mc-actions">
         <button className="mc-secondary" onClick={refresh} disabled={refreshing || loading}><RefreshCw size={15}/> Yenile</button>
