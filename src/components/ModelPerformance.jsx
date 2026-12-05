@@ -36,6 +36,7 @@ export default function ModelPerformance({ isAdmin = false }) {
   const [backtestLoading, setBacktestLoading] = useState(false);
   const [backtestError, setBacktestError] = useState("");
   const [failures, setFailures] = useState([]);
+  const [learning, setLearning] = useState([]);
 
   const runBacktest = async () => {
     setBacktestLoading(true); setBacktestError("");
@@ -87,10 +88,14 @@ export default function ModelPerformance({ isAdmin = false }) {
           supabase.from("prediction_failure_reports")
             .select("prediction_id,league_id,home_team,away_team,kickoff_at,market,selection,probability,review_reason,review_details,model_name")
             .gte("kickoff_at", earliestStart).lt("kickoff_at", new Date().toISOString())
-            .order("kickoff_at", { ascending: false }).limit(100)
+            .order("kickoff_at", { ascending: false }).limit(100),
+          isAdmin
+            ? supabase.from("model_learning_snapshots").select("*").order("evaluated_at", { ascending: false }).limit(20)
+            : Promise.resolve({ data: [], error: null })
         ]);
         if (predictionResult.error) throw predictionResult.error;
         if (failureResult.error) throw failureResult.error;
+        if (learningResult.error) throw learningResult.error;
         const seasonStartByLeague = new Map(seasonRanges.map(range => [range.id, range]));
         const currentFailures = (failureResult.data || []).filter(item => {
           const range = seasonStartByLeague.get(item.league_id);
@@ -100,6 +105,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         if (!active) return;
         setRows(predictionResult.data || []);
         setFailures(currentFailures);
+        setLearning(learningResult.data || []);
       } catch (e) {
         if (active) setError(e.message || "Bu sezonun model verileri alınamadı.");
       } finally {
@@ -108,20 +114,20 @@ export default function ModelPerformance({ isAdmin = false }) {
     }
     loadCurrentSeason();
     return () => { active = false; };
-  }, []);
+  }, [isAdmin]);
 
   const metrics = useMemo(() => {
     const groups = scoreGroups(rows);
     const average = field => groups.length ? groups.reduce((sum, item) => sum + item[field], 0) / groups.length : null;
-    const byMarket = ["1x2", "total_goals", "btts"].map(market => {
+    const byMarket = ["1x2", "total_goals", "btts", "first_half_goal"].map(market => {
       const items = groups.filter(item => item.market === market);
       return { market, count: items.length, brier: items.length ? items.reduce((sum, item) => sum + item.brier, 0) / items.length : null, logLoss: items.length ? items.reduce((sum, item) => sum + item.logLoss, 0) / items.length : null };
     });
     return { count: groups.length, accuracy: groups.length ? groups.filter(item => item.correct).length / groups.length * 100 : null, brier: average("brier"), logLoss: average("logLoss"), byMarket, recent: groups.slice(0,8) };
   }, [rows]);
 
-  const marketName = value => ({ "1x2": "Maç sonucu (1X2)", total_goals: "2,5 gol alt/üst", btts: "Karşılıklı gol" }[value] || value);
-  const reasonName = value => ({ match_result_miss: "Maç sonucu tahmin hatası", goal_total_miss: "Toplam gol tahmin hatası", btts_miss: "Karşılıklı gol tahmin hatası" }[value] || "Tahmin hatası");
+  const marketName = value => ({ "1x2": "Maç sonucu (1X2)", total_goals: "2,5 gol alt/üst", btts: "Karşılıklı gol", first_half_goal: "İlk yarı gol" }[value] || value);
+  const reasonName = value => ({ match_result_miss: "Maç sonucu tahmin hatası", goal_total_miss: "Toplam gol tahmin hatası", btts_miss: "Karşılıklı gol tahmin hatası", first_half_goal_miss: "İlk yarı gol tahmin hatası" }[value] || "Tahmin hatası");
   const fmt = value => value === null || value === undefined ? "—" : Number(value).toFixed(3);
   return <div className="model-performance">
     <div className="mp-heading"><div><span className="eyebrow">MODEL GOVERNANCE / 05</span><h1>Model <em>performansı.</em></h1><p>Tahminleri yalnızca gerçek maç sonuçları geldikten sonra değerlendirir. Bekleyen tahminler başarı oranına dahil edilmez.</p></div></div>
@@ -158,6 +164,12 @@ export default function ModelPerformance({ isAdmin = false }) {
       {!loading && metrics.count === 0 && <div className="mp-empty"><ShieldCheck size={24}/><b>Henüz doğrulanmış tahmin yok</b><p>Skorzeka tahminleri kaydetmeye başladı. Maçlar tamamlanıp sonuçlar güncellendikçe bu bölüm otomatik dolacak.</p></div>}
       {metrics.count > 0 && <div className={`mp-note ${metrics.count < 100 ? "mp-note-warning" : ""}`}><CheckCircle2 size={15}/> {metrics.count < 100 ? "Örneklem henüz küçük. Bu sonuçlar ön değerlendirmedir; 100+ doğrulanmış grup oluşmadan model başarısı kesin kabul edilmemelidir." : "Yalnızca sonuçla eşleşmiş eksiksiz tahmin grupları hesaplandı."}</div>}
     </section>
+    {isAdmin && <section className="surface mp-surface">
+      <div className="mp-section-title"><div><span className="eyebrow">OTOMATİK MODEL ÖĞRENİMİ</span><h2>Olasılık kalibrasyonu</h2><p>Her pazar ve seçim için en az 100 sonuçlanmış tahmin olmadan model olasılıkları değiştirilmez.</p></div><span className="mp-sample">{learning.length} kayıt</span></div>
+      {learning.length ? <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Pazar / seçim</th><th>Örneklem</th><th>Ort. olasılık</th><th>Gerçekleşme</th><th>Çarpan</th><th>Durum</th></tr></thead><tbody>
+        {learning.map(item=><tr key={item.model_name+"-"+item.snapshot_date+"-"+item.market+"-"+item.selection}><td>{marketName(item.market)} · {item.selection}</td><td>{item.sample_count}</td><td>{item.average_probability == null ? "—" : "%"+(Number(item.average_probability)*100).toFixed(1)}</td><td>{item.observed_rate == null ? "—" : "%"+(Number(item.observed_rate)*100).toFixed(1)}</td><td>{Number(item.calibration_multiplier).toFixed(3)}</td><td>{item.status === "calibrated" ? "Kalibre" : "Veri toplanıyor"}</td></tr>)}
+      </tbody></table></div> : <div className="mp-empty"><Gauge size={24}/><b>Öğrenme verisi toplanıyor</b><p>Yeni modelin maçları tamamlandıkça gerçek sonuçlar karşılaştırılacak. 100 örnekten önce olasılıklar sabit kalır.</p></div>}
+    </section>}
     <section className="surface mp-surface">
       <div className="mp-section-title"><div><span className="eyebrow">TAHMİN HATA RAPORU</span><h2>Başarısız tahminler ve nedenleri</h2><p>Yalnızca bu sezonun tamamlanan maçları gösterilir. Hatalar, yeterli örneklem oluştuğunda sonraki analizlerin olasılık kalibrasyonunda kullanılır.</p></div><span className="mp-sample">{failures.length} hata</span></div>
       {failures.length ? <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Karşılaşma</th><th>Pazar / seçim</th><th>Olasılık</th><th>Gerçek skor</th><th>Hata nedeni</th></tr></thead><tbody>
