@@ -40,8 +40,7 @@ function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId:
   }).filter((x: any) => Number.isFinite(x.weight) && x.weight > 0);
   const weightSum = weightedRows.reduce((sum: number, x: any) => sum + x.weight, 0);
   const effectiveMatches = weightSum;
-  const homeCounts = Array(teamIds.length).fill(0);
-  const awayCounts = Array(teamIds.length).fill(0);
+  const teamCounts = Array(teamIds.length).fill(0);
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   if (weightSum > 0) {
     const regularization = 0.18;
@@ -75,13 +74,13 @@ function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId:
     }
     for (const item of weightedRows) {
       const m = item.m, hi = index.get(m.home_team_id), ai = index.get(m.away_team_id);
-      if (hi !== undefined) homeCounts[hi] += item.weight;
-      if (ai !== undefined) awayCounts[ai] += item.weight;
+      if (hi !== undefined) teamCounts[hi] += item.weight;
+      if (ai !== undefined) teamCounts[ai] += item.weight;
     }
   }
   const hi = index.get(homeTeamId)!, ai = index.get(awayTeamId)!;
-  const homeReliability = homeCounts[hi] / (homeCounts[hi] + 8);
-  const awayReliability = awayCounts[ai] / (awayCounts[ai] + 8);
+  const homeReliability = teamCounts[hi] / (teamCounts[hi] + 8);
+  const awayReliability = teamCounts[ai] / (teamCounts[ai] + 8);
   const reliability = Math.sqrt(homeReliability * awayReliability);
   const homeAttack = attack[hi] * homeReliability;
   const awayDefence = defence[ai] * awayReliability;
@@ -94,8 +93,8 @@ function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId:
     away_attack_rating: Number(Math.exp(awayAttack).toFixed(3)),
     home_defence_rating: Number(Math.exp(-homeDefence).toFixed(3)),
     away_defence_rating: Number(Math.exp(-awayDefence).toFixed(3)),
-    home_effective_matches: Number(homeCounts[hi].toFixed(1)),
-    away_effective_matches: Number(awayCounts[ai].toFixed(1)),
+    home_effective_matches: Number(teamCounts[hi].toFixed(1)),
+    away_effective_matches: Number(teamCounts[ai].toFixed(1)),
     reliability: Number(reliability.toFixed(3)),
     training_matches: rows.length,
     effective_training_matches: Number(effectiveMatches.toFixed(1)),
