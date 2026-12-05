@@ -125,7 +125,7 @@ Deno.serve(async(req:Request)=>{
   const seasonByLeague=new Map<string,{key:string,start:Date,end:Date}>();
   for(const league of activeLeagues||[]){
     const raw=String(league.season||new Date().getUTCFullYear());
-    const matchYear=raw.match(/(20\\d{2})/);
+    const matchYear=raw.match(/(20\d{2})/);
     const year=matchYear?Number(matchYear[1]):new Date().getUTCFullYear();
     seasonByLeague.set(league.id,{key:raw,start:new Date(Date.UTC(year,6,1)),end:new Date(Date.UTC(year+1,6,1))});
   }
