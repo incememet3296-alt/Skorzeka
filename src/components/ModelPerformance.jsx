@@ -37,6 +37,7 @@ export default function ModelPerformance({ isAdmin = false }) {
   const [backtestError, setBacktestError] = useState("");
   const [failures, setFailures] = useState([]);
   const [learning, setLearning] = useState([]);
+  const [runtimeConfig, setRuntimeConfig] = useState(null);
 
   const runBacktest = async () => {
     setBacktestLoading(true); setBacktestError("");
@@ -74,12 +75,12 @@ export default function ModelPerformance({ isAdmin = false }) {
         const earliestStart = seasonRanges.length ? seasonRanges.map(range => range.start).sort()[0] : new Date().toISOString();
         const { data: currentRuns, error: runError } = matchIds.length
           ? await supabase.from("analysis_runs").select("id")
-              .eq("model_name", "SKORZE AI Season Poisson-DC v2 (70/30)")
+              .eq("model_name", "SKORZE AI Season Poisson-DC v3 (adaptive)")
               .in("match_id", matchIds).eq("status", "completed")
           : { data: [], error: null };
         if (runError) throw runError;
         const runIds = (currentRuns || []).map(run => run.id);
-        const [predictionResult, failureResult, learningResult] = await Promise.all([
+        const [predictionResult, failureResult, learningResult, runtimeResult] = await Promise.all([
           runIds.length
             ? supabase.from("predictions").select("analysis_run_id,market,selection,probability,result,created_at")
                 .in("analysis_run_id", runIds).not("result", "is", null)
@@ -91,11 +92,15 @@ export default function ModelPerformance({ isAdmin = false }) {
             .order("kickoff_at", { ascending: false }).limit(100),
           isAdmin
             ? supabase.from("model_learning_snapshots").select("*").order("evaluated_at", { ascending: false }).limit(20)
-            : Promise.resolve({ data: [], error: null })
+            : Promise.resolve({ data: [], error: null }),
+          isAdmin
+            ? supabase.from("model_runtime_config").select("*").eq("model_name", "SKORZE AI Season Poisson-DC v3 (adaptive)").maybeSingle()
+            : Promise.resolve({ data: null, error: null })
         ]);
         if (predictionResult.error) throw predictionResult.error;
         if (failureResult.error) throw failureResult.error;
         if (learningResult.error) throw learningResult.error;
+        if (runtimeResult.error) throw runtimeResult.error;
         const seasonStartByLeague = new Map(seasonRanges.map(range => [range.id, range]));
         const currentFailures = (failureResult.data || []).filter(item => {
           const range = seasonStartByLeague.get(item.league_id);
@@ -106,6 +111,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         setRows(predictionResult.data || []);
         setFailures(currentFailures);
         setLearning(learningResult.data || []);
+        setRuntimeConfig(runtimeResult.data || null);
       } catch (e) {
         if (active) setError(e.message || "Bu sezonun model verileri alınamadı.");
       } finally {
@@ -143,11 +149,19 @@ export default function ModelPerformance({ isAdmin = false }) {
         <button className="btn-secondary" onClick={runBacktest} disabled={backtestLoading}><RefreshCw size={15} className={backtestLoading?"mp-spin":""}/>{backtestLoading?"Test ediliyor...":"Geriye dönük test"}</button>
       </div>
       {backtestError && <div className="mp-error"><AlertCircle size={15}/>{backtestError}</div>}
-      {backtest && <><div className="mp-backtest-meta">{backtest.tested_matches} bu sezon maçı test edildi · {backtest.current_season_matches_processed} bu sezon tamamlanmış maç işlendi · %{Math.round(backtest.model_weight*100)} takım / %{100-Math.round(backtest.model_weight*100)} lig · geçmiş sezonlar kullanılmadı</div>
+      {backtest && <><div className="mp-backtest-meta">{backtest.training_matches} eğitim maçı · {backtest.validation_matches} ayrı doğrulama maçı · seçilen takım ağırlığı %{Math.round(backtest.selected_team_weight*100)} · {backtest.selection_status === "baseline_guard" ? "Lig baz çizgisi koruması" : backtest.selection_status === "candidate_selected" ? "Doğrulanan takım ağırlığı" : "Yetersiz doğrulama verisi"} · geçmiş sezonlar kullanılmadı</div>
         <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th><th>Lig baz Brier</th></tr></thead><tbody>
           {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
         </tbody></table></div>
         <div className="mp-backtest-meta">Lig baz çizgisi, yalnızca aynı organizasyonun bu sezon tamamlanmış maçlarının ortalama gol dağılımını kullanır. Brier ve Log Loss değerleri düştükçe tahmin kalitesi artar.</div>
+        {backtest.candidate_evaluations?.length > 0 && <div className="mp-reliability">
+          <b>Otomatik ağırlık seçimi · sonraki dönem doğrulaması</b>
+          <small>İlk %70 eğitimde, sonraki %30 daha önce görülmemiş maçlarda test edilir. Takım ağırlığı yalnızca lig baz çizgisini en az 0,002 Brier puanı geçerse etkinleşir.</small>
+          <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Takım ağırlığı</th><th>Eğitim</th><th>Doğrulama</th><th>Doğrulama Brier</th><th>Durum</th></tr></thead><tbody>
+            {backtest.candidate_evaluations.map(item=><tr key={item.team_weight}><td>%{Math.round(item.team_weight*100)}</td><td>{item.training_samples}</td><td>{item.validation_samples}</td><td>{item.validation_brier?.toFixed(4) ?? "—"}</td><td>{item.team_weight === backtest.selected_team_weight ? "Seçildi" : "Aday"}</td></tr>)}
+          </tbody></table></div>
+        </div>}
+
         {backtest.markets.one_x_two?.reliability?.length > 0 && <div className="mp-reliability">
           <b>1X2 olasılık kalibrasyonu</b>
           <small>Modelin verdiği olasılık aralığı ile gerçekleşen sonuçların oranı</small>
@@ -165,7 +179,7 @@ export default function ModelPerformance({ isAdmin = false }) {
       {metrics.count > 0 && <div className={`mp-note ${metrics.count < 100 ? "mp-note-warning" : ""}`}><CheckCircle2 size={15}/> {metrics.count < 100 ? "Örneklem henüz küçük. Bu sonuçlar ön değerlendirmedir; 100+ doğrulanmış grup oluşmadan model başarısı kesin kabul edilmemelidir." : "Yalnızca sonuçla eşleşmiş eksiksiz tahmin grupları hesaplandı."}</div>}
     </section>
     {isAdmin && <section className="surface mp-surface">
-      <div className="mp-section-title"><div><span className="eyebrow">OTOMATİK MODEL ÖĞRENİMİ</span><h2>Olasılık kalibrasyonu</h2><p>Her pazar ve seçim için en az 100 sonuçlanmış tahmin olmadan model olasılıkları değiştirilmez.</p></div><span className="mp-sample">{learning.length} kayıt</span></div>
+      <div className="mp-section-title"><div><span className="eyebrow">OTOMATİK MODEL ÖĞRENİMİ</span><h2>Olasılık kalibrasyonu</h2><p>Her pazar ve seçim için en az 100 sonuçlanmış tahmin olmadan model olasılıkları değiştirilmez. Güncel takım ağırlığı: %{Math.round(Number(runtimeConfig?.active_team_weight || 0)*100)}.</p></div><span className="mp-sample">{learning.length} kayıt</span></div>
       {learning.length ? <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Pazar / seçim</th><th>Örneklem</th><th>Ort. olasılık</th><th>Gerçekleşme</th><th>Çarpan</th><th>Durum</th></tr></thead><tbody>
         {learning.map(item=><tr key={item.model_name+"-"+item.snapshot_date+"-"+item.market+"-"+item.selection}><td>{marketName(item.market)} · {item.selection}</td><td>{item.sample_count}</td><td>{item.average_probability == null ? "—" : "%"+(Number(item.average_probability)*100).toFixed(1)}</td><td>{item.observed_rate == null ? "—" : "%"+(Number(item.observed_rate)*100).toFixed(1)}</td><td>{Number(item.calibration_multiplier).toFixed(3)}</td><td>{item.status === "calibrated" ? "Kalibre" : "Veri toplanıyor"}</td></tr>)}
       </tbody></table></div> : <div className="mp-empty"><Gauge size={24}/><b>Öğrenme verisi toplanıyor</b><p>Yeni modelin maçları tamamlandıkça gerçek sonuçlar karşılaştırılacak. 100 örnekten önce olasılıklar sabit kalır.</p></div>}
