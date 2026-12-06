@@ -28,10 +28,10 @@ const normalizedStatus = (item: any) => {
   return null;
 };
 const normTeam = (value: unknown) => {
-  let name = String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+  let name = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/&/g, " and ")
-    .replace(/\\b(fc|cf|sc|afc|club|football|fk|sk|as|ac|the)\\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+    .replace(/\b(fc|cf|sc|afc|club|football|fk|sk|as|ac|the)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
   const aliases: Record<string, string> = {
     "manchester utd": "manchester united",
     "man utd": "manchester united",
