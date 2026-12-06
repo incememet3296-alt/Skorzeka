@@ -106,10 +106,11 @@ Deno.serve(async (req: Request) => {
     if (pendingError) throw new Error("Sonuç bekleyen maçlar okunamadı: " + pendingError.message);
     const leagueIds = [...new Set((pendingMatches || []).map((m: any) => m.league_id).filter(Boolean))];
     const { data: activeLeagues, error: leaguesError } = leagueIds.length
-      ? await db.from("leagues").select("id,name,country").in("id", leagueIds)
+      ? await db.from("leagues").select("id,name,country,openfoot_competition_id").in("id", leagueIds)
       : { data: [], error: null };
     if (leaguesError) throw new Error("Lig eşleştirme bilgileri okunamadı: " + leaguesError.message);
     const competitionFor = (league: any) => {
+      if (league?.openfoot_competition_id) return String(league.openfoot_competition_id);
       const name = String(league?.name || "").toLowerCase();
       const country = normTeam(String(league?.country || ""));
       if (name.includes("champions league")) return "comp_uefa_champions_league";
