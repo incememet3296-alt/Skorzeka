@@ -27,11 +27,38 @@ const normalizedStatus = (item: any) => {
   if (["scheduled", "not_started", "timed", "ns"].includes(raw)) return "scheduled";
   return null;
 };
-const normTeam = (value: unknown) => String(value || "")
-  .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-  .toLowerCase().replace(/&/g, " and ")
-  .replace(/\b(fc|cf|sc|afc|club|football|fk|sk|as|ac|the)\b/g, " ")
-  .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+const normTeam = (value: unknown) => {
+  let name = String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/&/g, " and ")
+    .replace(/\\b(fc|cf|sc|afc|club|football|fk|sk|as|ac|the)\\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+  const aliases: Record<string, string> = {
+    "manchester utd": "manchester united",
+    "man utd": "manchester united",
+    "ath bilbao": "athletic bilbao",
+    "b monchengladbach": "borussia monchengladbach",
+    "dep a coruna": "deportivo la coruna",
+    "fc koln": "koln",
+    "paris saint germain fc": "paris saint germain",
+    "psg": "paris saint germain"
+  };
+  return aliases[name] || name;
+};
+const similarity = (a: string, b: string) => {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const old = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diagonal = old;
+    }
+  }
+  return 1 - prev[b.length] / Math.max(a.length, b.length);
+};
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -123,12 +150,21 @@ Deno.serve(async (req: Request) => {
       if (direct) return { fixture: direct, method: "provider_id" as const };
       const homeName = normTeam(item.homeTeam?.name || item.home?.name || item.homeTeamName);
       const awayName = normTeam(item.awayTeam?.name || item.away?.name || item.awayTeamName);
-      const homeIds = teamIdsByName.get(homeName) || [];
-      const awayIds = teamIdsByName.get(awayName) || [];
       const kickoff = Date.parse(item.kickoffAt || item.kickoff_at || item.date || "");
-      if (!homeName || !awayName || !Number.isFinite(kickoff) || homeIds.length !== 1 || awayIds.length !== 1) return { fixture: null, method: "unmatched" as const };
+      if (!homeName || !awayName || !Number.isFinite(kickoff)) return { fixture: null, method: "unmatched" as const };
+      const bestTeam = (name: string) => {
+        const ranked = (teams || []).map((team: any) => ({
+          id: team.id,
+          score: Math.max(similarity(name, normTeam(team.name)), similarity(name, normTeam(team.short_name)))
+        })).sort((a: any, b: any) => b.score - a.score);
+        if (!ranked.length || ranked[0].score < 0.72 || (ranked[1] && ranked[0].score - ranked[1].score < 0.06)) return null;
+        return ranked[0].id as string;
+      };
+      const homeId = bestTeam(homeName);
+      const awayId = bestTeam(awayName);
+      if (!homeId || !awayId) return { fixture: null, method: "unmatched" as const };
       const candidates = (fixtures || []).filter((f: any) =>
-        f.home_team_id === homeIds[0] && f.away_team_id === awayIds[0] &&
+        f.home_team_id === homeId && f.away_team_id === awayId &&
         Math.abs(Date.parse(f.kickoff_at) - kickoff) <= 8 * 60 * 60 * 1000
       );
       if (candidates.length !== 1) return { fixture: null, method: candidates.length > 1 ? "ambiguous" as const : "unmatched" as const };
