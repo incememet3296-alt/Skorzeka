@@ -6,6 +6,8 @@ on:
     paths:
       - "android-wrapper/**"
       - ".github/workflows/android-apk.yml"
+      - "src/components/LiveCenter.jsx"
+      - "src/components/live-center.css"
   workflow_dispatch:
 
 permissions:
