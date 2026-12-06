@@ -5,6 +5,11 @@ import "./live-center.css";
 
 const dateTime = value => value ? new Date(value).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" }) : "—";
 const statusLabel = status => ({ scheduled: "Başlamadı", live: "CANLI", halftime: "DEVRE", finished: "Tamamlandı", postponed: "Ertelendi", cancelled: "İptal" }[status] || status || "Durum bilinmiyor");
+const effectiveStatus = match => {
+  const provider = String(match.source_payload?.result_sync?.status || "").toLowerCase();
+  const normalized = ({ "in_progress": "live", "in progress": "live", "1h": "live", "2h": "live", "ht": "halftime", "half_time": "halftime", "full_time": "finished", "ft": "finished", "aet": "finished", "pen": "finished", "not_started": "scheduled", "ns": "scheduled" })[provider] || provider;
+  return ["scheduled", "live", "halftime", "finished", "postponed", "cancelled"].includes(normalized) ? normalized : match.status;
+};
 const publicMetrics = metrics => {
   if (!metrics || typeof metrics !== "object") return metrics || {};
   const { player_availability, player_performance, ...visible } = metrics;
@@ -93,6 +98,7 @@ export default function LiveCenter() {
         const run = latestAnalysis.get(m.id);
         return {
           ...m,
+          displayStatus: effectiveStatus(m),
           home: teams.get(m.home_team_id),
           away: teams.get(m.away_team_id),
           league: leagues.get(m.league_id) || "Lig bilgisi yok",
@@ -104,7 +110,7 @@ export default function LiveCenter() {
         };
       });
       enriched.sort((a, b) => {
-        const rank = m => m.status === "live" || m.status === "halftime" ? 0 : m.analysis ? 1 : 2;
+        const rank = m => m.displayStatus === "live" || m.displayStatus === "halftime" ? 0 : m.analysis ? 1 : 2;
         const priority = rank(a) - rank(b);
         if (priority) return priority;
         return new Date(b.kickoff_at || 0) - new Date(a.kickoff_at || 0);
@@ -125,7 +131,7 @@ export default function LiveCenter() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  const liveCount = matches.filter(m => ["live", "halftime"].includes(m.status)).length;
+  const liveCount = matches.filter(m => ["live", "halftime"].includes(m.displayStatus)).length;
   const analyzedCount = matches.filter(m => m.analysis).length;
 
   return <div className="live-center">
@@ -156,7 +162,7 @@ export default function LiveCenter() {
         return <article className="lc-match" key={match.id}>
           <div className="lc-match-head">
             <span>{match.league}</span>
-            <b className={match.status === "live" || match.status === "halftime" ? "lc-live-tag" : ""}>{statusLabel(match.status)}</b>
+            <b className={match.displayStatus === "live" || match.displayStatus === "halftime" ? "lc-live-tag" : ""}>{statusLabel(match.displayStatus)}</b>
           </div>
           <div className="lc-score">
             <div><span className="lc-team-logo">{match.home?.logo_url ? <img src={match.home.logo_url} alt=""/> : (match.home?.name || "?").slice(0,1)}</span><b>{match.home?.name || "Ev sahibi"}</b></div>
@@ -164,7 +170,7 @@ export default function LiveCenter() {
             <div><span className="lc-team-logo">{match.away?.logo_url ? <img src={match.away.logo_url} alt=""/> : (match.away?.name || "?").slice(0,1)}</span><b>{match.away?.name || "Deplasman"}</b></div>
           </div>
           <div className="lc-match-foot">
-            <span><Clock3 size={13}/>{match.status === "halftime" ? "Devre arası" : match.status === "live" && match.minute != null ? match.minute + "'" : statusLabel(match.status)}</span>
+            <span><Clock3 size={13}/>{match.displayStatus === "halftime" ? "Devre arası" : match.displayStatus === "live" && match.minute != null ? match.minute + "'" : statusLabel(match.displayStatus)}</span>
             <small>{dateTime(match.kickoff_at)}</small>
           </div>
           {report ? <div className="lc-analysis">
