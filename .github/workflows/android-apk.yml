@@ -8,6 +8,10 @@ on:
       - ".github/workflows/android-apk.yml"
       - "src/components/LiveCenter.jsx"
       - "src/components/live-center.css"
+      - "src/components/PostMatchReview.jsx"
+      - "src/components/post-match-review.css"
+      - "src/App.jsx"
+      - "package.json"
   workflow_dispatch:
 
 permissions:
