@@ -65,30 +65,39 @@ export default function PostMatchReview() {
       const matchIds = latestRows.map(m=>m.id);
       const teamIds = [...new Set(latestRows.flatMap(m=>[m.home_team_id,m.away_team_id]).filter(Boolean))];
       const leagueIds = [...new Set(latestRows.map(m=>m.league_id).filter(Boolean))];
-      const [teamRes, leagueRes, runRes, eventRes] = await Promise.all([
+      const [teamRes, leagueRes, eventRes] = await Promise.all([
         teamIds.length ? supabase.from("teams").select("id,name").in("id",teamIds) : Promise.resolve({data:[],error:null}),
         leagueIds.length ? supabase.from("leagues").select("id,name").in("id",leagueIds) : Promise.resolve({data:[],error:null}),
-        supabase.from("analysis_runs").select("id,match_id,model_name,created_at,status")
-          .in("match_id",matchIds).order("created_at",{ascending:false}),
         supabase.from("match_events").select("match_id,event_type,minute,details")
           .in("match_id",matchIds).order("minute",{ascending:true})
       ]);
       if (teamRes.error) throw teamRes.error;
       if (leagueRes.error) throw leagueRes.error;
-      if (runRes.error) throw runRes.error;
+
+      const runRows = [];
+      for (let offset=0; offset<10000; offset+=1000) {
+        const page = await supabase.from("analysis_runs").select("id,match_id,model_name,created_at,status")
+          .in("match_id",matchIds).order("created_at",{ascending:false}).range(offset,offset+999);
+        if (page.error) throw page.error;
+        runRows.push(...(page.data||[]));
+        if (!page.data || page.data.length<1000) break;
+      }
       if (eventRes.error) throw eventRes.error;
 
       const latestRunByMatch = new Map();
-      for (const run of runRes.data || []) {
+      for (const run of runRows) {
         if (!latestRunByMatch.has(run.match_id)) latestRunByMatch.set(run.match_id,run);
       }
       const runIds = [...new Set([...latestRunByMatch.values()].map(r=>r.id))];
-      const predictionRes = runIds.length
-        ? await supabase.from("predictions")
-            .select("match_id,analysis_run_id,market,selection,probability,result,review_reason,review_details,created_at")
-            .in("analysis_run_id",runIds).order("created_at",{ascending:false})
-        : {data:[],error:null};
-      if (predictionRes.error) throw predictionRes.error;
+      const predictionRows = [];
+      for (let offset=0; runIds.length && offset<10000; offset+=1000) {
+        const page = await supabase.from("predictions")
+          .select("match_id,analysis_run_id,market,selection,probability,result,review_reason,review_details,created_at")
+          .in("analysis_run_id",runIds).order("created_at",{ascending:false}).range(offset,offset+999);
+        if (page.error) throw page.error;
+        predictionRows.push(...(page.data||[]));
+        if (!page.data || page.data.length<1000) break;
+      }
 
       const teams = new Map((teamRes.data||[]).map(t=>[t.id,t.name]));
       const leagues = new Map((leagueRes.data||[]).map(l=>[l.id,l.name]));
@@ -98,7 +107,7 @@ export default function PostMatchReview() {
         eventsByMatch.get(event.match_id).push(event);
       }
       const predictionsByRun = new Map();
-      for (const prediction of predictionRes.data || []) {
+      for (const prediction of predictionRows) {
         if (!predictionsByRun.has(prediction.analysis_run_id)) predictionsByRun.set(prediction.analysis_run_id,[]);
         predictionsByRun.get(prediction.analysis_run_id).push(prediction);
       }
