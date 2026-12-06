@@ -338,6 +338,7 @@ Deno.serve(async (req: Request) => {
         }
         const matches = await response.json();
         const localLeague = leagueByName.get(norm(leagueSource.name));
+        if (!localLeague?.id) continue;
         for (const m of matches || []) {
           // OpenFoot planı etkinse OpenLigaDB yalnızca yaklaşan maçları yeniler; geçmiş maçları çift kaydetmeyiz.
           if (openFootKey && new Date(m.matchDateTimeUTC).getTime() <= Date.now()) continue;
