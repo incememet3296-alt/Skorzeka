@@ -15,15 +15,6 @@ const publicMetrics = metrics => {
   const { player_availability, player_performance, ...visible } = metrics;
   return visible;
 };
-const modelNames = [
-  "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic",
-  "SKORZE AI Current-Season Adaptive Dixon-Coles v5",
-  "SKORZE AI Time-Weighted Dixon-Coles v4",
-  "SKORZE AI Season Poisson-DC v3 (adaptive)",
-  "SKORZE AI Season Poisson-DC v2 (70/30)",
-  "Skorzeka Poisson-DC-Elo v1"
-];
-
 export default function LiveCenter() {
   const [matches, setMatches] = useState([]);
   const [lastSync, setLastSync] = useState(null);
@@ -41,7 +32,6 @@ export default function LiveCenter() {
           for (let offset = 0; offset < 20000; offset += 1000) {
             const page = await supabase.from("analysis_runs")
               .select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at")
-              .in("model_name", modelNames)
               .order("created_at", { ascending: false })
               .range(offset, offset + 999);
             if (page.error) throw page.error;
@@ -180,6 +170,20 @@ export default function LiveCenter() {
               <div className={resultClass("1x2","draw")}><span>X · Beraberlik</span><b>%{report.probabilities?.draw ?? "—"}</b></div>
               <div className={resultClass("1x2","away")}><span>2 · {match.away?.name || "Deplasman"}</span><b>%{report.probabilities?.away_win ?? "—"}</b></div>
             </div>
+            {(() => {
+              const choices = [
+                ["home", Number(report.probabilities?.home_win ?? 0)],
+                ["draw", Number(report.probabilities?.draw ?? 0)],
+                ["away", Number(report.probabilities?.away_win ?? 0)]
+              ];
+              const best = choices.sort((a,b)=>b[1]-a[1])[0];
+              const outcome = report.prediction_results?.["1x2|"+best[0]];
+              const label = outcome === "won" ? "DOĞRU" : outcome === "lost" ? "YANLIŞ" : match.displayStatus === "finished" ? "DEĞERLENDİRME BEKLİYOR" : "SONUÇ BEKLENİYOR";
+              return <div className={"lc-prediction-verdict " + (outcome === "won" ? "lc-won" : outcome === "lost" ? "lc-lost" : "lc-pending")}>
+                <span>En yüksek olasılıklı 1X2 tercihi: <b>{best[0] === "home" ? "Ev sahibi" : best[0] === "draw" ? "Beraberlik" : "Deplasman"}</b></span>
+                <strong>{label}</strong>
+              </div>;
+            })()}
             <div className="lc-market-grid">
               <div className={resultClass("total_goals","over_2_5")}><span>2,5 gol üst</span><b>%{report.probabilities?.over_2_5 ?? "—"}</b></div>
               <div className={resultClass("total_goals","under_2_5")}><span>2,5 gol alt</span><b>%{report.probabilities?.under_2_5 ?? "—"}</b></div>
