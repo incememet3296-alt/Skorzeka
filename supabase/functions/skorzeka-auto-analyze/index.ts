@@ -7,7 +7,7 @@ const cors = {
   "Content-Type": "application/json"
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
-const MODEL = "SKORZE AI Current-Season Adaptive Dixon-Coles v5";
+const MODEL = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
