@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, AlertCircle, Clock3, Radio, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, AlertCircle, BarChart3, Clock3, Radio, RefreshCw, ShieldCheck } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import "./live-center.css";
 
 const dateTime = value => value ? new Date(value).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" }) : "—";
+const statusLabel = status => ({ scheduled: "Başlamadı", live: "CANLI", halftime: "DEVRE", finished: "Tamamlandı", postponed: "Ertelendi", cancelled: "İptal" }[status] || status || "Durum bilinmiyor");
+const publicMetrics = metrics => {
+  if (!metrics || typeof metrics !== "object") return metrics || {};
+  const { player_availability, player_performance, ...visible } = metrics;
+  return visible;
+};
+const modelNames = [
+  "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic",
+  "SKORZE AI Current-Season Adaptive Dixon-Coles v5",
+  "SKORZE AI Time-Weighted Dixon-Coles v4",
+  "SKORZE AI Season Poisson-DC v3 (adaptive)",
+  "SKORZE AI Season Poisson-DC v2 (70/30)",
+  "Skorzeka Poisson-DC-Elo v1"
+];
 
 export default function LiveCenter() {
   const [matches, setMatches] = useState([]);
@@ -16,36 +30,89 @@ export default function LiveCenter() {
     if (manual) setRefreshing(true);
     setError("");
     try {
-      const [matchResult, syncResult] = await Promise.all([
+      const [analysisPages, liveResult, syncResult] = await Promise.all([
+        (async () => {
+          const collected = [];
+          for (let offset = 0; offset < 20000; offset += 1000) {
+            const page = await supabase.from("analysis_runs")
+              .select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at")
+              .in("model_name", modelNames)
+              .order("created_at", { ascending: false })
+              .range(offset, offset + 999);
+            if (page.error) throw page.error;
+            collected.push(...(page.data || []));
+            if (!page.data || page.data.length < 1000) break;
+          }
+          return collected;
+        })(),
         supabase.from("matches")
           .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,minute,source_payload")
           .in("status", ["live", "halftime"])
-          .order("kickoff_at", { ascending: true })
-          .limit(100),
+          .order("kickoff_at", { ascending: true }).limit(500),
         supabase.rpc("skorzeka_live_status")
       ]);
-      if (matchResult.error) throw matchResult.error;
+      if (liveResult.error) throw liveResult.error;
       if (syncResult.error) throw syncResult.error;
-      const rows = matchResult.data || [];
+
+      const latestAnalysis = new Map();
+      for (const run of analysisPages) {
+        if (run.match_id && !latestAnalysis.has(run.match_id)) latestAnalysis.set(run.match_id, run);
+      }
+      const liveRows = liveResult.data || [];
+      const matchIds = [...new Set([...latestAnalysis.keys(), ...liveRows.map(m => m.id)])];
+      const matchRows = [];
+      for (let offset = 0; offset < matchIds.length; offset += 200) {
+        const page = await supabase.from("matches")
+          .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,minute,source_payload")
+          .in("id", matchIds.slice(offset, offset + 200));
+        if (page.error) throw page.error;
+        matchRows.push(...(page.data || []));
+      }
+      const rowsById = new Map(matchRows.map(m => [m.id, m]));
+      for (const live of liveRows) if (!rowsById.has(live.id)) rowsById.set(live.id, live);
+      const rows = [...rowsById.values()];
       const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id, m.away_team_id]).filter(Boolean))];
       const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
-      const [teams, leagues] = await Promise.all([
+      const analysisIds = [...new Set([...latestAnalysis.values()].map(run => run.id))];
+      const [teamResult, leagueResult, predictionResult] = await Promise.all([
         teamIds.length ? supabase.from("teams").select("id,name,logo_url").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
-        leagueIds.length ? supabase.from("leagues").select("id,name").in("id", leagueIds) : Promise.resolve({ data: [], error: null })
+        leagueIds.length ? supabase.from("leagues").select("id,name").in("id", leagueIds) : Promise.resolve({ data: [], error: null }),
+        analysisIds.length ? supabase.from("predictions").select("analysis_run_id,market,selection,result").in("analysis_run_id", analysisIds) : Promise.resolve({ data: [], error: null })
       ]);
-      if (teams.error) throw teams.error;
-      if (leagues.error) throw leagues.error;
-      const teamMap = new Map((teams.data || []).map(t => [t.id, t]));
-      const leagueMap = new Map((leagues.data || []).map(l => [l.id, l.name]));
-      setMatches(rows.map(m => ({
-        ...m,
-        home: teamMap.get(m.home_team_id),
-        away: teamMap.get(m.away_team_id),
-        league: leagueMap.get(m.league_id) || "Lig bilgisi yok"
-      })));
+      if (teamResult.error) throw teamResult.error;
+      if (leagueResult.error) throw leagueResult.error;
+      if (predictionResult.error) throw predictionResult.error;
+      const teams = new Map((teamResult.data || []).map(t => [t.id, t]));
+      const leagues = new Map((leagueResult.data || []).map(l => [l.id, l.name]));
+      const predictionResults = new Map();
+      for (const p of predictionResult.data || []) {
+        if (!predictionResults.has(p.analysis_run_id)) predictionResults.set(p.analysis_run_id, {});
+        predictionResults.get(p.analysis_run_id)[p.market + "|" + p.selection] = p.result;
+      }
+      const enriched = rows.map(m => {
+        const run = latestAnalysis.get(m.id);
+        return {
+          ...m,
+          home: teams.get(m.home_team_id),
+          away: teams.get(m.away_team_id),
+          league: leagues.get(m.league_id) || "Lig bilgisi yok",
+          analysis: run ? {
+            ...run,
+            metrics: publicMetrics(run.metrics),
+            prediction_results: predictionResults.get(run.id) || {}
+          } : null
+        };
+      });
+      enriched.sort((a, b) => {
+        const rank = m => m.status === "live" || m.status === "halftime" ? 0 : m.analysis ? 1 : 2;
+        const priority = rank(a) - rank(b);
+        if (priority) return priority;
+        return new Date(b.kickoff_at || 0) - new Date(a.kickoff_at || 0);
+      });
+      setMatches(enriched);
       setLastSync(syncResult.data || null);
     } catch (e) {
-      setError(e.message || "Canlı maçlar alınamadı.");
+      setError(e.message || "Canlı maçlar ve kayıtlı analizler alınamadı.");
     } finally {
       setLoading(false);
       if (manual) setRefreshing(false);
@@ -58,12 +125,15 @@ export default function LiveCenter() {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  const liveCount = matches.filter(m => ["live", "halftime"].includes(m.status)).length;
+  const analyzedCount = matches.filter(m => m.analysis).length;
+
   return <div className="live-center">
     <div className="lc-heading">
       <div>
         <span className="eyebrow">LIVE MATCH CENTER / 03</span>
         <h1>Canlı maç <em>takibi.</em></h1>
-        <p>Canlı skorlar sunucu üzerinden 30 dakikada bir kontrol edilir. Ekran 30 saniyede bir yenilenir.</p>
+        <p>Analizi yapılmış bütün karşılaşmalar, kayıtlı maç öncesi tahminleriyle birlikte burada gösterilir. Bugün oynanan canlı maçlar da analizi olmasa bile listelenir.</p>
       </div>
       <button className="btn-secondary" onClick={() => load(true)} disabled={refreshing || loading}>
         <RefreshCw size={15}/> {refreshing ? "Yenileniyor..." : "Yenile"}
@@ -71,23 +141,55 @@ export default function LiveCenter() {
     </div>
     <div className="lc-status">
       <span><i className="lc-pulse"/> CANLI SKOR BAĞLANTISI</span>
-      <small>Son sunucu güncellemesi: {dateTime(lastSync?.finished_at || lastSync?.started_at)}</small>
+      <small>Son sunucu güncellemesi: {dateTime(lastSync?.finished_at || lastSync?.started_at)} · Ekran 30 saniyede yenilenir</small>
+    </div>
+    <div className="lc-summary">
+      <div><b>{liveCount}</b><span>Şu an canlı / devrede</span></div>
+      <div><b>{analyzedCount}</b><span>Analizi kayıtlı maç</span></div>
+      <div><b>{matches.length}</b><span>Toplam gösterilen maç</span></div>
     </div>
     {error && <div className="lc-error"><AlertCircle size={16}/>{error}</div>}
-    {loading ? <div className="lc-empty"><RefreshCw className="lc-spin" size={24}/><b>Canlı maçlar kontrol ediliyor...</b></div> :
-      matches.length ? <div className="lc-list">{matches.map(match => <article className="lc-match" key={match.id}>
-        <div className="lc-match-head"><span>{match.league}</span><b>{match.status === "halftime" ? "DEVRE" : "CANLI"}</b></div>
-        <div className="lc-score">
-          <div><span className="lc-team-logo">{match.home?.logo_url ? <img src={match.home.logo_url} alt=""/> : (match.home?.name || "?").slice(0,1)}</span><b>{match.home?.name || "Ev sahibi"}</b></div>
-          <strong>{match.home_score ?? "—"} : {match.away_score ?? "—"}</strong>
-          <div><span className="lc-team-logo">{match.away?.logo_url ? <img src={match.away.logo_url} alt=""/> : (match.away?.name || "?").slice(0,1)}</span><b>{match.away?.name || "Deplasman"}</b></div>
-        </div>
-        <div className="lc-match-foot"><span><Clock3 size={13}/>{match.status === "halftime" ? "Devre arası" : match.minute != null ? match.minute + "'" : "Dakika bilgisi bekleniyor"}</span><small>Başlangıç: {dateTime(match.kickoff_at)}</small></div>
-      </article>)}</div> :
-      <div className="lc-empty"><Radio size={28}/><b>Şu anda canlı maç bulunmuyor</b><p>Yeni bir karşılaşma başladığında ve veri sağlayıcı canlı durum bildirdiğinde burada görünecek.</p></div>
+    {loading ? <div className="lc-empty"><RefreshCw className="lc-spin" size={24}/><b>Maçlar ve analizler yükleniyor...</b></div> :
+      matches.length ? <div className="lc-list">{matches.map(match => {
+        const report = match.analysis;
+        const resultClass = (market, selection) => report?.prediction_results?.[market + "|" + selection] === "won" ? " lc-won" : report?.prediction_results?.[market + "|" + selection] === "lost" ? " lc-lost" : "";
+        return <article className="lc-match" key={match.id}>
+          <div className="lc-match-head">
+            <span>{match.league}</span>
+            <b className={match.status === "live" || match.status === "halftime" ? "lc-live-tag" : ""}>{statusLabel(match.status)}</b>
+          </div>
+          <div className="lc-score">
+            <div><span className="lc-team-logo">{match.home?.logo_url ? <img src={match.home.logo_url} alt=""/> : (match.home?.name || "?").slice(0,1)}</span><b>{match.home?.name || "Ev sahibi"}</b></div>
+            <strong>{match.home_score ?? "—"} : {match.away_score ?? "—"}</strong>
+            <div><span className="lc-team-logo">{match.away?.logo_url ? <img src={match.away.logo_url} alt=""/> : (match.away?.name || "?").slice(0,1)}</span><b>{match.away?.name || "Deplasman"}</b></div>
+          </div>
+          <div className="lc-match-foot">
+            <span><Clock3 size={13}/>{match.status === "halftime" ? "Devre arası" : match.status === "live" && match.minute != null ? match.minute + "'" : statusLabel(match.status)}</span>
+            <small>{dateTime(match.kickoff_at)}</small>
+          </div>
+          {report ? <div className="lc-analysis">
+            <div className="lc-analysis-head"><b><BarChart3 size={14}/> Maç öncesi SKORZE AI analizi</b><small>{report.model_name || "SKORZE AI"} · {dateTime(report.created_at)}</small></div>
+            <div className="lc-probabilities">
+              <div className={resultClass("1x2","home")}><span>1 · {match.home?.name || "Ev sahibi"}</span><b>%{report.probabilities?.home_win ?? "—"}</b></div>
+              <div className={resultClass("1x2","draw")}><span>X · Beraberlik</span><b>%{report.probabilities?.draw ?? "—"}</b></div>
+              <div className={resultClass("1x2","away")}><span>2 · {match.away?.name || "Deplasman"}</span><b>%{report.probabilities?.away_win ?? "—"}</b></div>
+            </div>
+            <div className="lc-market-grid">
+              <div className={resultClass("total_goals","over_2_5")}><span>2,5 gol üst</span><b>%{report.probabilities?.over_2_5 ?? "—"}</b></div>
+              <div className={resultClass("total_goals","under_2_5")}><span>2,5 gol alt</span><b>%{report.probabilities?.under_2_5 ?? "—"}</b></div>
+              <div className={resultClass("btts","yes")}><span>Karşılıklı gol</span><b>%{report.probabilities?.btts_yes ?? "—"}</b></div>
+              <div><span>Model gol beklentisi</span><b>{report.metrics?.expected_goals?.home ?? "—"} – {report.metrics?.expected_goals?.away ?? "—"}</b></div>
+            </div>
+            {report.metrics?.top_scores?.[0]?.score && <div className="lc-top-score"><span>En olası tam skor tahmini</span><b>{report.metrics.top_scores[0].score.replace("-", " – ")}</b><small>%{report.metrics.top_scores[0].probability ?? "—"}</small></div>}
+            {report.summary && <p className="lc-analysis-summary">{report.summary}</p>}
+            <div className="lc-analysis-note">Bu bölümdeki olasılıklar maç başlamadan önce kaydedilen tahminlerdir; canlı skor geldikçe geriye dönük değiştirilmez.</div>
+          </div> : <div className="lc-no-analysis"><Activity size={14}/> Bu karşılaşma canlı maç kaynağından geldi; kayıtlı maç öncesi analizi bulunmuyor.</div>}
+        </article>;
+      })}</div> :
+      <div className="lc-empty"><Radio size={28}/><b>Henüz gösterilecek maç bulunmuyor</b><p>Analiz yapılan karşılaşmalar ve veri sağlayıcının canlı bildirdiği maçlar burada listelenecek.</p></div>
     }
     <div className="lc-limit"><ShieldCheck size={16}/><span>
-      <b>Veri şeffaflığı:</b> Mevcut ücretsiz OpenFoot anahtarıyla canlı skor ve dakika alınır. Olay akışı, ilk 11/kadro ve gerçek xG verileri OpenFoot Developer planı gerektirir; bu özellikler ücretli plana geçilmeden gösterilmez.
+      <b>Veri şeffaflığı:</b> Maç öncesi tahminler ayrı ve sabit tutulur. Canlı skor ve dakika yalnızca veri sağlayıcının sunduğu sıklıkta güncellenir; olay akışı, ilk 11/kadro ve gerçek xG verileri kaynakta yoksa gösterilmez.
     </span></div>
   </div>;
 }
