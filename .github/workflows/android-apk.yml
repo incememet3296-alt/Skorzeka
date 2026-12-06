@@ -44,6 +44,10 @@ jobs:
       - name: Build installable APK
         run: gradle --no-daemon -p android-wrapper assembleDebug
 
+      - name: Read app version
+        id: app-version
+        run: echo "version=$(node -p \"require('./package.json').version\")" >> "$GITHUB_OUTPUT"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -55,10 +59,12 @@ jobs:
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-v1.0.${{ github.run_number }}
-          name: SKORZE AI Android APK v1.0.${{ github.run_number }}
+          tag_name: apk-v${{ steps.app-version.outputs.version }}-build${{ github.run_number }}
+          name: SKORZE AI Android APK v${{ steps.app-version.outputs.version }} (build ${{ github.run_number }})
           body: |
             SKORZE AI Android WebView APK.
+            App version: ${{ steps.app-version.outputs.version }}.
+            Build number: ${{ github.run_number }}.
             This is a sideload/test build signed with a temporary runner-generated debug key. It is not a Google Play production release. Uninstall an older test build before installing a newer one.
           files: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
           generate_release_notes: false
