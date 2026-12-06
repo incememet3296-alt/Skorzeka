@@ -10,6 +10,7 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const norm = (value: string) => String(value || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 function poisson(lambda: number, k: number): number {
   let fact = 1;
