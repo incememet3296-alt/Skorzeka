@@ -142,7 +142,9 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!match.league_id) return json({ error: "Maçın lig bilgisi eksik; lig ortalaması hesaplanamıyor." }, 422);
-  const { data: leagueInfo, error: leagueInfoError } = await db.from("leagues").select("name,season").eq("id", match.league_id).maybeSingle();
+  const { data: leagueInfo, error: leagueInfoError } = await db.from("leagues")
+    .select("name,season,openfoot_source_name,openfoot_source_license,openfoot_coverage")
+    .eq("id", match.league_id).maybeSingle();
   if (leagueInfoError || !leagueInfo) return json({ error: "Lig/sezon bilgisi alınamadı." }, 500);
   const seasonText = String(leagueInfo.season || new Date(match.kickoff_at).getUTCFullYear());
   const seasonMatch = seasonText.match(/(20\d{2})/);
@@ -166,6 +168,16 @@ Deno.serve(async (req: Request) => {
     (standingsRows || []).find((row: any) => norm(row.team_name) === norm(teamName)) || null;
   const homeStanding = findStanding(match.home_team_id, homeTeam.name);
   const awayStanding = findStanding(match.away_team_id, awayTeam.name);
+  const providerCoverage = leagueInfo?.openfoot_coverage || {};
+  const dataSourceCoverage = {
+    provider: leagueInfo?.openfoot_source_name || null,
+    license: leagueInfo?.openfoot_source_license || null,
+    fixtures: providerCoverage.fixtures === true,
+    standings: providerCoverage.standings === true,
+    lineups: providerCoverage.lineups === true,
+    events: providerCoverage.events === true,
+    advanced_stats: providerCoverage.advancedStats === true
+  };
   const leagueTableContext = {
     supported: Boolean(homeStanding || awayStanding),
     season: seasonText,
@@ -605,6 +617,7 @@ Deno.serve(async (req: Request) => {
     fixture_load: { home: homeFixtureLoad, away: awayFixtureLoad, note: "Dinlenme ve maç yoğunluğu yalnızca kayıtlı geçmiş maçlardan hesaplanır; seyahat mesafesi ve antrenman yükü dahil değildir. Bu bağlam verileri henüz olasılık ağırlığına eklenmez." },
     head_to_head: h2h,
     league_table_context: leagueTableContext,
+    data_source_coverage: dataSourceCoverage,
     match_statistics: { home: homeMatchStats, away: awayMatchStats, note: "İstatistik kapsamı lige ve maç kaynağına göre değişir; eksik alanlar sıfır kabul edilmez ve henüz gol modeline ağırlık olarak eklenmez." },
     player_availability: {
       supported: availabilitySupported,
