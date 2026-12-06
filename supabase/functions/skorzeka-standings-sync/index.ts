@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
 
     for (const league of leagues || []) {
       // Cup competitions without a league table are intentionally skipped.
-      if (["comp_dfb_pokal_de", "comp_cup_lie"].includes(String(league.openfoot_competition_id))) { skipped++; continue; }
+      if (["comp_dfb_pokal_de", "comp_cup_lie", "comp_uefa_champions_league", "comp_uefa_europa_league", "comp_uefa_conference_league"].includes(String(league.openfoot_competition_id))) { skipped++; continue; }
       competitionsChecked++;
       const response = await fetch(
         "https://openfootapi.com/v1/standings?competition=" + encodeURIComponent(league.openfoot_competition_id),
