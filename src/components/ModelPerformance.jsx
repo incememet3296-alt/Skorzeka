@@ -44,7 +44,7 @@ export default function ModelPerformance({ isAdmin = false }) {
       const offsets = [84, 89, 94, 99, 104, 109, 114, 119];
       const batches = [];
       for (const offset of offsets) {
-        const { data, error } = await supabase.functions.invoke("skorzeka-backtest-v5", {
+        const { data, error } = await supabase.functions.invoke("skorzeka-backtest-v7", {
           body: { window_size: 120, batch_size: 5, offset }
         });
         if (error) throw error;
@@ -66,9 +66,9 @@ export default function ModelPerformance({ isAdmin = false }) {
         training_matches: 84, validation_matches: 36,
         selection_status: "current_season_form",
         markets: {
-          one_x_two: combine("v5", "one_x_two"),
-          over_under_2_5: combine("v5", "over_under_2_5"),
-          both_teams_to_score: combine("v5", "both_teams_to_score")
+          one_x_two: combine("v7", "one_x_two"),
+          over_under_2_5: combine("v7", "over_under_2_5"),
+          both_teams_to_score: combine("v7", "both_teams_to_score")
         },
         league_baseline: {
           one_x_two: combine("league_baseline", "one_x_two"),
@@ -106,7 +106,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         const earliestStart = seasonRanges.length ? seasonRanges.map(range => range.start).sort()[0] : new Date().toISOString();
         const { data: currentRuns, error: runError } = matchIds.length
           ? await supabase.from("analysis_runs").select("id,match_id,created_at")
-              .eq("model_name", "SKORZE AI Current-Season Adaptive Dixon-Coles v5")
+              .eq("model_name", "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic")
               .in("match_id", matchIds).eq("status", "completed").order("created_at", { ascending: false })
           : { data: [], error: null };
         if (runError) throw runError;
@@ -123,11 +123,11 @@ export default function ModelPerformance({ isAdmin = false }) {
             : Promise.resolve({ data: [], error: null }),
           supabase.from("prediction_failure_reports")
             .select("prediction_id,league_id,home_team,away_team,kickoff_at,market,selection,probability,review_reason,review_details,model_name")
-            .eq("model_name", "SKORZE AI Current-Season Adaptive Dixon-Coles v5")
+            .eq("model_name", "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic")
             .gte("kickoff_at", earliestStart).lt("kickoff_at", new Date().toISOString())
             .order("kickoff_at", { ascending: false }).limit(100),
           isAdmin
-            ? supabase.from("model_learning_snapshots").select("*").eq("model_name", "SKORZE AI Current-Season Adaptive Dixon-Coles v5").order("evaluated_at", { ascending: false }).limit(20)
+            ? supabase.from("model_learning_snapshots").select("*").eq("model_name", "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic").order("evaluated_at", { ascending: false }).limit(20)
             : Promise.resolve({ data: [], error: null })
         ]);
         if (predictionResult.error) throw predictionResult.error;
@@ -176,7 +176,7 @@ export default function ModelPerformance({ isAdmin = false }) {
       <article><span>Log Loss</span><b>{loading ? "…" : fmt(metrics.logLoss)}</b><small>Düşük değer daha iyi · doğru sonuca verilen olasılık</small><BarChart3/></article>
     </div>
     {isAdmin && <section className="surface mp-backtest">
-      <div className="mp-section-title"><div><span className="eyebrow">KRONOLOJİK MODEL TESTİ</span><h2>Son maçlarda v5 modelini test et</h2><p>Son 120 tamamlanmış karşılaşmanın kronolojik son %30 bölümünü, her maç öncesindeki üç yıla kadar aynı lig geçmişiyle test eder. Test sonuçları mevcut tahmin arşivinden ayrı tutulur.</p></div>
+      <div className="mp-section-title"><div><span className="eyebrow">KRONOLOJİK MODEL TESTİ</span><h2>Son maçlarda v7 modelini test et</h2><p>Son 120 tamamlanmış karşılaşmanın kronolojik son %30 bölümünü, her maç öncesindeki üç yıla kadar aynı lig geçmişiyle test eder. Test sonuçları mevcut tahmin arşivinden ayrı tutulur.</p></div>
         <button className="btn-secondary" onClick={runBacktest} disabled={backtestLoading}><RefreshCw size={15} className={backtestLoading?"mp-spin":""}/>{backtestLoading?"Test ediliyor...":"Geriye dönük test"}</button>
       </div>
       {backtestError && <div className="mp-error"><AlertCircle size={15}/>{backtestError}</div>}
@@ -210,7 +210,7 @@ export default function ModelPerformance({ isAdmin = false }) {
       {metrics.count > 0 && <div className={`mp-note ${metrics.count < 100 ? "mp-note-warning" : ""}`}><CheckCircle2 size={15}/> {metrics.count < 100 ? "Örneklem henüz küçük. Bu sonuçlar ön değerlendirmedir; 100+ doğrulanmış grup oluşmadan model başarısı kesin kabul edilmemelidir." : "Yalnızca sonuçla eşleşmiş eksiksiz tahmin grupları hesaplandı."}</div>}
     </section>
     {isAdmin && <section className="surface mp-surface">
-      <div className="mp-section-title"><div><span className="eyebrow">OTOMATİK MODEL ÖĞRENİMİ</span><h2>Olasılık kalibrasyonu</h2><p>Her pazar ve seçim için en az 100 sonuçlanmış tahmin olmadan model olasılıkları değiştirilmez. v5 modeli önceki sezonları başlangıç verisi olarak tutar; bu sezonun son 10 maçına ve güncel formuna daha fazla ağırlık verir. Eski model kalibrasyonları bu sürüme aktarılmaz.</p></div><span className="mp-sample">{learning.length} kayıt</span></div>
+      <div className="mp-section-title"><div><span className="eyebrow">OTOMATİK MODEL ÖĞRENİMİ</span><h2>Olasılık kalibrasyonu</h2><p>Her pazar ve seçim için en az 100 sonuçlanmış tahmin olmadan model olasılıkları değiştirilmez. v7 modeli önceki sezonları başlangıç verisi olarak tutar; bu sezonun son 10 maçına ve güncel formuna daha fazla ağırlık verir. Eski model kalibrasyonları bu sürüme aktarılmaz.</p></div><span className="mp-sample">{learning.length} kayıt</span></div>
       {learning.length ? <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Pazar / seçim</th><th>Örneklem</th><th>Ort. olasılık</th><th>Gerçekleşme</th><th>Çarpan</th><th>Durum</th></tr></thead><tbody>
         {learning.map(item=><tr key={item.model_name+"-"+item.snapshot_date+"-"+item.market+"-"+item.selection}><td>{marketName(item.market)} · {item.selection}</td><td>{item.sample_count}</td><td>{item.average_probability == null ? "—" : "%"+(Number(item.average_probability)*100).toFixed(1)}</td><td>{item.observed_rate == null ? "—" : "%"+(Number(item.observed_rate)*100).toFixed(1)}</td><td>{Number(item.calibration_multiplier).toFixed(3)}</td><td>{item.status === "calibrated" ? "Kalibre" : "Veri toplanıyor"}</td></tr>)}
       </tbody></table></div> : <div className="mp-empty"><Gauge size={24}/><b>Öğrenme verisi toplanıyor</b><p>Yeni modelin maçları tamamlandıkça gerçek sonuçlar karşılaştırılacak. 100 örnekten önce olasılıklar sabit kalır.</p></div>}
@@ -218,7 +218,7 @@ export default function ModelPerformance({ isAdmin = false }) {
     <section className="surface mp-surface">
       <div className="mp-section-title"><div><span className="eyebrow">TAHMİN HATA RAPORU</span><h2>Başarısız tahminler ve nedenleri</h2><p>Yalnızca bu sezonun tamamlanan maçları gösterilir. Hatalar, yeterli örneklem oluştuğunda sonraki analizlerin olasılık kalibrasyonunda kullanılır.</p></div><span className="mp-sample">{failures.length} hata</span></div>
       {failures.length ? <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Karşılaşma</th><th>Pazar / seçim</th><th>Olasılık</th><th>Gerçek skor</th><th>Hata nedeni</th></tr></thead><tbody>
-        {failures.map(item=><tr key={item.prediction_id}><td>{item.home_team} – {item.away_team}<small>{new Date(item.kickoff_at).toLocaleDateString("tr-TR")}</small></td><td>{marketName(item.market)} · {item.selection}</td><td>%{item.probability}</td><td>{item.review_details?.actual_score || "—"}</td><td>{item.review_details?.explanation || reasonName(item.review_reason)}<small>{item.model_name === "SKORZE AI Current-Season Adaptive Dixon-Coles v5" ? "Güncel model" : "Önceki model · öğrenme verisi"}</small></td></tr>)}
+        {failures.map(item=><tr key={item.prediction_id}><td>{item.home_team} – {item.away_team}<small>{new Date(item.kickoff_at).toLocaleDateString("tr-TR")}</small></td><td>{marketName(item.market)} · {item.selection}</td><td>%{item.probability}</td><td>{item.review_details?.actual_score || "—"}</td><td>{item.review_details?.explanation || reasonName(item.review_reason)}<small>{item.model_name === "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic" ? "Güncel model" : "Önceki model · öğrenme verisi"}</small></td></tr>)}
       </tbody></table></div> : <div className="mp-empty"><ShieldCheck size={24}/><b>Bu sezon için hata raporu yok</b><p>Maçlar tamamlanıp sonuçlar senkronize edildikçe başarısız tahminler burada nedenleriyle listelenecek.</p></div>}
     </section>
     <div className="mp-principles"><div><Activity/><b>Kronolojik test</b><small>Gelecekteki sonuçlar geçmiş tahminlere karıştırılmaz.</small></div><div><Gauge/><b>Olasılık kalibrasyonu</b><small>%70 denilen olayların uzun vadede yaklaşık %70 gerçekleşmesi hedeflenir.</small></div><div><ShieldCheck/><b>Şeffaf örneklem</b><small>Örneklem sayısı artmadan yüksek başarı iddiası gösterilmez.</small></div></div>
