@@ -48,7 +48,7 @@ Deno.serve(async (req: Request) => {
   const { data: apiKey, error: keyError } = await db.rpc("skorzeka_get_openfoot_key");
   if (keyError || typeof apiKey !== "string" || !apiKey) return json({ error: "Canlı ve biten maç sonuçları için OpenFoot API anahtarı bulunamadı." }, 503);
   const { data: run, error: runError } = await db.from("data_sync_runs")
-    .insert({ source: "openfoot_results", status: "running" }).select("id").single();
+    .insert({ source: "openfoot_live", status: "running" }).select("id").single();
   if (runError || !run) return json({ error: "Sonuç güncelleme kaydı açılamadı." }, 500);
   try {
     const dates: string[] = [];
