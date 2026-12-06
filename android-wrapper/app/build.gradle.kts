@@ -10,9 +10,9 @@ android {
     defaultConfig {
         applicationId = "com.skorzeka.app"
         minSdk = 23
-        targetSdk = 34
+        targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionName = "1.0.12"
     }
 
     compileOptions {
