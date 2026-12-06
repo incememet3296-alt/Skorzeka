@@ -86,31 +86,72 @@ Deno.serve(async (req: Request) => {
     .insert({ source: "openfoot_live", status: "running" }).select("id").single();
   if (runError || !run) return json({ error: "Sonuç güncelleme kaydı açılamadı." }, 500);
   try {
+    const now = new Date();
     const dates: string[] = [];
-    for (let offset = 3; offset >= 0; offset--) {
-      const d = new Date(Date.now() - offset * 86400000);
-      dates.push(d.toISOString().slice(0, 10));
+    const minPending = new Date(now.getTime() - 4 * 86400000);
+    const maxPending = new Date(now.getTime() + 86400000);
+    const { data: pendingMatches, error: pendingError } = await db.from("matches")
+      .select("id,league_id,kickoff_at,status")
+      .gte("kickoff_at", minPending.toISOString())
+      .lte("kickoff_at", maxPending.toISOString())
+      .in("status", ["scheduled", "live", "halftime"])
+      .order("kickoff_at", { ascending: true }).limit(2000);
+    if (pendingError) throw new Error("Sonuç bekleyen maçlar okunamadı: " + pendingError.message);
+    const leagueIds = [...new Set((pendingMatches || []).map((m: any) => m.league_id).filter(Boolean))];
+    const { data: activeLeagues, error: leaguesError } = leagueIds.length
+      ? await db.from("leagues").select("id,name,country").in("id", leagueIds)
+      : { data: [], error: null };
+    if (leaguesError) throw new Error("Lig eşleştirme bilgileri okunamadı: " + leaguesError.message);
+    const competitionFor = (league: any) => {
+      const name = String(league?.name || "").toLowerCase();
+      if (name.includes("bundesliga")) return "comp_bundesliga_de";
+      if (name.includes("champions league")) return "comp_uefa_champions_league";
+      if (name.includes("conference league")) return "comp_uefa_conference_league";
+      if (name.includes("europa league")) return "comp_uefa_europa_league";
+      if (name.includes("ligue 1")) return "comp_ligue_1_fr";
+      if (name.includes("eredivisie")) return "comp_eredivisie_nl";
+      if (name === "premier league" && /england|ingiltere/i.test(String(league?.country || ""))) return "comp_premier_league_eng";
+      if (name.includes("la liga")) return "comp_laliga_es";
+      if (name.includes("serie a")) return "comp_serie_a_it";
+      if (name.includes("primeira liga")) return "comp_primeira_liga_pt";
+      if (name.includes("süper lig") || name.includes("super lig")) return "comp_super_lig_tr";
+      return null;
+    };
+    const leagueById = new Map((activeLeagues || []).map((l: any) => [l.id, l]));
+    const pendingPairs = new Map<string, any>();
+    for (const match of pendingMatches || []) {
+      const league = leagueById.get(match.league_id);
+      const competition = competitionFor(league);
+      if (!competition) continue;
+      const date = String(match.kickoff_at).slice(0, 10);
+      pendingPairs.set(String(match.league_id) + "|" + date, { competition, date, leagueName: league?.name });
     }
+    const pairs = [...pendingPairs.values()].sort((a: any, b: any) => a.date.localeCompare(b.date) || a.competition.localeCompare(b.competition));
     const all = new Map<string, any>();
     const errors: string[] = [];
     let liveSeen = 0;
-    const headers = { "Accept": "application/json", "Authorization": "Bearer " + apiKey };
-    const liveResponse = await fetch("https://openfootapi.com/v1/matches?status=live", { headers, signal: AbortSignal.timeout(20000) });
-    const livePayload = await liveResponse.json().catch(() => ({}));
-    if (liveResponse.ok && Array.isArray(livePayload.data)) {
-      liveSeen = livePayload.data.length;
-      for (const item of livePayload.data) if (item?.id) all.set(String(item.id), item);
-    } else errors.push("Canlı maç sorgusu: HTTP " + liveResponse.status);
-    for (const date of dates) {
-      const response = await fetch("https://openfootapi.com/v1/matches?date=" + encodeURIComponent(date) + "&status=finished", { headers, signal: AbortSignal.timeout(20000) });
+    if (pairs.length) {
+      // One competition/date request per 10-minute slot. This avoids the global
+      // 50-match response cap and keeps usage within the free 5,000-request tier.
+      const slot = Math.floor(Date.now() / (10 * 60 * 1000));
+      const selected = pairs[slot % pairs.length];
+      dates.push(selected.date);
+      const requestUrl = "https://openfootapi.com/v1/matches?competition=" +
+        encodeURIComponent(selected.competition) + "&date=" + encodeURIComponent(selected.date);
+      const response = await fetch(requestUrl, {
+        headers: { "Accept": "application/json", "Authorization": "Bearer " + apiKey },
+        signal: AbortSignal.timeout(20000)
+      });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        errors.push(date + " sonuç sorgusu: HTTP " + response.status);
-        continue;
+      if (!response.ok) errors.push("Lig sonuç sorgusu (" + selected.leagueName + "): HTTP " + response.status);
+      else if (Array.isArray(payload.data)) {
+        for (const item of payload.data) {
+          if (item?.id) all.set(String(item.id), item);
+          const status = normalizedStatus(item);
+          if (status === "live" || status === "halftime") liveSeen++;
+        }
       }
-      for (const item of Array.isArray(payload.data) ? payload.data : []) if (item?.id) all.set(String(item.id), item);
     }
-
     // Build a local fixture index once per run. This allows matches imported from
     // OpenLigaDB or another feed to receive OpenFoot results without sharing IDs.
     const { data: teams, error: teamsError } = await db.from("teams")
