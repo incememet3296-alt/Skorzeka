@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, AlertCircle, BarChart3, Clock3, Radio, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, AlertCircle, BarChart3, Clock3, Radio, RefreshCw, ShieldCheck, X, MapPin } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import "./live-center.css";
 
@@ -21,6 +21,8 @@ export default function LiveCenter() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [selectedMatch, setSelectedMatch] = useState(null);
+  const [matchDetails, setMatchDetails] = useState({ events: [], statistics: [], loading: false, error: "" });
 
   const load = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -121,6 +123,34 @@ export default function LiveCenter() {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  const openMatchDetails = async match => {
+    setSelectedMatch(match);
+    setMatchDetails({ events: [], statistics: [], loading: true, error: "" });
+    try {
+      const [eventsResult, statsResult] = await Promise.all([
+        supabase.from("match_events").select("*").eq("match_id", match.id).limit(200),
+        supabase.from("match_statistics").select("*").eq("match_id", match.id).order("captured_at", { ascending: false }).limit(20)
+      ]);
+      if (eventsResult.error) throw eventsResult.error;
+      if (statsResult.error) throw statsResult.error;
+      const events = (eventsResult.data || []).sort((a,b) => Number(a.minute ?? 999) - Number(b.minute ?? 999));
+      setMatchDetails({ events, statistics: statsResult.data || [], loading: false, error: "" });
+    } catch (e) {
+      setMatchDetails({ events: [], statistics: [], loading: false, error: e.message || "Maç ayrıntıları alınamadı." });
+    }
+  };
+  const statLabels = {
+    shots: "Toplam şut", shots_on_target: "İsabetli şut", shots_off_target: "İsabetsiz şut",
+    corners: "Korner", fouls: "Faul", yellow_cards: "Sarı kart", red_cards: "Kırmızı kart",
+    possession: "Topa sahip olma", ball_possession: "Topa sahip olma", passes: "Pas",
+    passes_accurate: "İsabetli pas", offsides: "Ofsayt", saves: "Kurtarış",
+    goalkeeper_saves: "Kaleci kurtarışı", xg: "Beklenen gol (xG)"
+  };
+  const eventLabel = event => ({
+    goal: "Gol", own_goal: "Kendi kalesine gol", penalty: "Penaltı", yellow_card: "Sarı kart",
+    red_card: "Kırmızı kart", substitution: "Oyuncu değişikliği", var: "VAR", halftime: "Devre arası",
+    fulltime: "Maç sonu"
+  }[String(event.event_type || "").toLowerCase()] || String(event.event_type || "Maç olayı").replaceAll("_", " "));
   const liveCount = matches.filter(m => ["live", "halftime"].includes(m.displayStatus)).length;
   const analyzedCount = matches.filter(m => m.analysis).length;
 
@@ -163,6 +193,9 @@ export default function LiveCenter() {
             <span><Clock3 size={13}/>{match.displayStatus === "halftime" ? "Devre arası" : match.displayStatus === "live" && match.minute != null ? match.minute + "'" : statusLabel(match.displayStatus)}</span>
             <small>{dateTime(match.kickoff_at)}</small>
           </div>
+          <button type="button" className="lc-open-details" onClick={() => openMatchDetails(match)}>
+            <MapPin size={14}/> Maçın tüm ayrıntılarını ve saha verilerini aç
+          </button>
           {report ? <div className="lc-analysis">
             <div className="lc-analysis-head"><b><BarChart3 size={14}/> Maç öncesi SKORZE AI analizi</b><small>{report.model_name || "SKORZE AI"} · {dateTime(report.created_at)}</small></div>
             <div className="lc-probabilities">
@@ -198,6 +231,38 @@ export default function LiveCenter() {
       })}</div> :
       <div className="lc-empty"><Radio size={28}/><b>Henüz gösterilecek maç bulunmuyor</b><p>Analiz yapılan karşılaşmalar ve veri sağlayıcının canlı bildirdiği maçlar burada listelenecek.</p></div>
     }
+    {selectedMatch && <div className="lc-detail-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setSelectedMatch(null); }}>
+      <section className="lc-detail-panel" role="dialog" aria-modal="true" aria-label="Canlı maç ayrıntıları">
+        <div className="lc-detail-top">
+          <div><span className="eyebrow">SKORZE AI / MAÇ MERKEZİ</span><h2>{selectedMatch.home?.name || "Ev sahibi"} – {selectedMatch.away?.name || "Deplasman"}</h2><p>{selectedMatch.league} · {statusLabel(selectedMatch.displayStatus)} · {selectedMatch.minute != null ? selectedMatch.minute + "'" : dateTime(selectedMatch.kickoff_at)}</p></div>
+          <button type="button" className="lc-detail-close" onClick={() => setSelectedMatch(null)} aria-label="Kapat"><X size={19}/></button>
+        </div>
+        <div className="lc-detail-score">{selectedMatch.home_score ?? "—"} <span>:</span> {selectedMatch.away_score ?? "—"}</div>
+        {matchDetails.loading ? <div className="lc-empty"><RefreshCw className="lc-spin" size={22}/><b>Maç verileri yükleniyor...</b></div> :
+          matchDetails.error ? <div className="lc-error"><AlertCircle size={15}/>{matchDetails.error}</div> : <>
+            <div className="lc-detail-section"><h3>Maç istatistikleri</h3>
+              {matchDetails.statistics.length ? matchDetails.statistics.map((row, i) => {
+                const values = row.stats && typeof row.stats === "object" ? row.stats : {};
+                const entries = Object.entries(values).filter(([key,value]) => key !== "source" && value !== null && value !== undefined && typeof value !== "object");
+                return <div className="lc-stat-snapshot" key={row.id || row.captured_at || i}>
+                  <div className="lc-stat-snapshot-head"><b>{i === 0 ? "En son veri kaydı" : "Önceki veri kaydı"}</b><small>{dateTime(row.captured_at)}</small></div>
+                  <div className="lc-detail-stats">{entries.map(([key,value]) => <div key={key}><span>{statLabels[key] || key.replaceAll("_"," ")}</span><b>{String(value)}{String(key).includes("possession") ? "%" : ""}</b></div>)}</div>
+                  {values.source && <small className="lc-data-source">Kaynak: {values.source}</small>}
+                </div>;
+              }) : <p className="lc-detail-muted">Bu maç için henüz istatistik kaydı bulunmuyor.</p>}
+            </div>
+            <div className="lc-detail-section"><h3>Maç olayları</h3>
+              {matchDetails.events.length ? <ol className="lc-event-list">{matchDetails.events.map((event,i) => <li key={event.id || event.created_at || i}>
+                <b>{event.minute != null ? event.minute + "'" : "—"}</b><span><strong>{eventLabel(event)}</strong><small>{event.details?.scorer || event.details?.player || event.details?.note || event.details?.source || ""}</small></span>
+              </li>)}</ol> : <p className="lc-detail-muted">Gol, kart ve oyuncu değişikliği gibi olaylar henüz sağlayıcıdan gelmedi.</p>}
+            </div>
+            <div className="lc-detail-section"><h3>Saha haritası ve şut konumları</h3>
+              <div className="lc-pitch-placeholder"><MapPin size={20}/><b>Gerçek saha koordinatı bekleniyor</b><p>Bu maç için doğrulanmış şut koordinatları veya oyuncu konumları kaydedilmemiş. Veri geldiğinde saha üzerinde gösterilecek; tahmini konum üretilmeyecek.</p></div>
+            </div>
+          </>}
+        <div className="lc-detail-foot">Veri kaynağı ve güncelleme zamanı, sağlayıcı kaydında bulunduğu ölçüde gösterilir. Eksik veriler tahmin edilerek doldurulmaz.</div>
+      </section>
+    </div>}
     <div className="lc-limit"><ShieldCheck size={16}/><span>
       <b>Veri şeffaflığı:</b> Maç öncesi tahminler ayrı ve sabit tutulur. Canlı skor ve dakika yalnızca veri sağlayıcının sunduğu sıklıkta güncellenir; olay akışı, ilk 11/kadro ve gerçek xG verileri kaynakta yoksa gösterilmez.
     </span></div>
