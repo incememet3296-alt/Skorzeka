@@ -102,7 +102,7 @@ Deno.serve(async (req: Request) => {
       for (const item of livePayload.data) if (item?.id) all.set(String(item.id), item);
     } else errors.push("Canlı maç sorgusu: HTTP " + liveResponse.status);
     for (const date of dates) {
-      const response = await fetch("https://openfootapi.com/v1/matches?date=" + encodeURIComponent(date), { headers, signal: AbortSignal.timeout(20000) });
+      const response = await fetch("https://openfootapi.com/v1/matches?date=" + encodeURIComponent(date) + "&status=finished", { headers, signal: AbortSignal.timeout(20000) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         errors.push(date + " sonuç sorgusu: HTTP " + response.status);
