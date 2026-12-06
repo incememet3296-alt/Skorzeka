@@ -280,7 +280,8 @@ Deno.serve(async (req: Request) => {
         let cursor = "";
         let lastMeta: any = null;
         const usedCursors = new Set<string>();
-        for (let page = 0; page < 8; page++) {
+        const maxPages = requestedLeagueNames ? 14 : 8;
+        for (let page = 0; page < maxPages; page++) {
           if (cursor) query.set("cursor", cursor);
           const response = await fetch("https://openfootapi.com/v1/matches?" + query.toString(), {
             headers: { "Accept": "application/json", "Authorization": "Bearer " + openFootKey },
