@@ -199,11 +199,23 @@ Deno.serve(async (req: Request) => {
     }
 
     const { data: settledRows, error: settledError } = await db.from("predictions")
-      .select("market,selection,probability,result,analysis_runs!inner(model_name)")
+      .select("match_id,market,selection,probability,result,created_at,analysis_runs!inner(model_name)")
       .in("analysis_runs.model_name", MODEL_NAMES).in("result", ["won", "lost"]).limit(10000);
     if (settledError) throw new Error("Model öğrenme verileri okunamadı: " + settledError.message);
-    const groups = new Map<string, any[]>();
+    // Repeated analyses of the same fixture are not independent learning samples.
+    // Keep only the latest pre-match prediction for each model/match/market/selection.
+    const latestByFixture = new Map<string, any>();
     for (const row of settledRows || []) {
+      const modelName = row.analysis_runs?.model_name;
+      if (!modelName || !row.match_id) continue;
+      const fixtureKey = modelName + "|" + row.match_id + "|" + row.market + "|" + row.selection;
+      const previous = latestByFixture.get(fixtureKey);
+      if (!previous || Date.parse(row.created_at) > Date.parse(previous.created_at)) {
+        latestByFixture.set(fixtureKey, row);
+      }
+    }
+    const groups = new Map<string, any[]>();
+    for (const row of latestByFixture.values()) {
       const key = row.analysis_runs?.model_name + "|" + row.market + "|" + row.selection;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(row);
