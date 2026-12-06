@@ -115,8 +115,8 @@ Deno.serve(async (req: Request) => {
       if (name.includes("champions league")) return "comp_uefa_champions_league";
       if (name.includes("conference league")) return "comp_uefa_conference_league";
       if (name.includes("europa league")) return "comp_uefa_europa_league";
-      if (name.includes("bundesliga") && country.includes("almanya")) return "comp_bundesliga_de";
       if (name.includes("2. bundesliga") || name.includes("2 bundesliga")) return "comp_2_bundesliga_de";
+      if (name.includes("bundesliga") && country.includes("almanya")) return "comp_bundesliga_de";
       if (name.includes("3. liga") || name === "3 liga") return "comp_3_liga_de";
       if (name.includes("dfb pokal")) return "comp_dfb_pokal_de";
       if (name.includes("premier league") && country.includes("ingiltere")) return "comp_premier_league_eng";
