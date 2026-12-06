@@ -81,11 +81,11 @@ Deno.serve(async (req: Request) => {
     if (data.user.app_metadata?.role !== "admin") return json({ error: "Bu işlem yalnızca yöneticilere açıktır." }, 403);
   }
   // The scheduled job runs every five minutes; make only one provider request per
-  // ten-minute window to stay within the free-tier monthly request budget.
+  // twenty-minute window to stay within the free-tier monthly request budget.
   const { data: previousRun } = await db.from("data_sync_runs").select("started_at")
     .eq("source", "openfoot_live").order("started_at", { ascending: false }).limit(1).maybeSingle();
-  if (previousRun?.started_at && Date.now() - Date.parse(previousRun.started_at) < 14 * 60 * 1000) {
-    return json({ ok: true, skipped: true, reason: "Provider quota guard: this 15-minute window was already synced." });
+  if (previousRun?.started_at && Date.now() - Date.parse(previousRun.started_at) < 19 * 60 * 1000) {
+    return json({ ok: true, skipped: true, reason: "Provider quota guard: this 20-minute window was already synced." });
   }
   const { data: apiKey, error: keyError } = await db.rpc("skorzeka_get_openfoot_key");
   if (keyError || typeof apiKey !== "string" || !apiKey) return json({ error: "Canlı ve biten maç sonuçları için OpenFoot API anahtarı bulunamadı." }, 503);
@@ -156,9 +156,9 @@ Deno.serve(async (req: Request) => {
     const errors: string[] = [];
     let liveSeen = 0;
     if (pairs.length) {
-      // One competition/date request per 15-minute slot. This avoids the global
+      // One competition/date request per 20-minute slot. This avoids the global
       // 50-match response cap and keeps usage within the free 5,000-request tier.
-      const slot = Math.floor(Date.now() / (15 * 60 * 1000));
+      const slot = Math.floor(Date.now() / (20 * 60 * 1000));
       const selected = pairs[slot % pairs.length];
       dates.push(selected.date);
       const requestUrl = "https://openfootapi.com/v1/matches?competition=" +
