@@ -177,8 +177,16 @@ Deno.serve(async (req: Request) => {
   const syncedCompetitions: string[] = [];
   const windowDiagnostics: any[] = [];
   try {
-    const { data: leagues, error: leagueError } = await db.from("leagues").select("id,name,country,season").eq("is_active", true);
+    const { data: allLeagues, error: leagueError } = await db.from("leagues")
+      .select("id,name,country,season,openfoot_competition_id").eq("is_active", true);
     if (leagueError) throw new Error("Lig kayıtları alınamadı: " + leagueError.message);
+    const requestedLeagueNames = Array.isArray(requestBody.league_names)
+      ? new Set(requestBody.league_names.map((value: unknown) => norm(String(value))))
+      : null;
+    const leagues = (allLeagues || []).filter((league: any) =>
+      !requestedLeagueNames || requestedLeagueNames.has(norm(league.name))
+    );
+    if (requestedLeagueNames && !leagues.length) throw new Error("İstenen ligler aktif lig listesinde bulunamadı.");
     const leagueByName = new Map((leagues || []).map((l: any) => [norm(l.name), l]));
     const { data: existingTeams, error: existingTeamsError } = await db.from("teams").select("id,name,country");
     if (existingTeamsError) throw new Error("Mevcut takımlar alınamadı: " + existingTeamsError.message);
@@ -256,7 +264,7 @@ Deno.serve(async (req: Request) => {
           "liga mx|meksika": "comp_liga_mx_mex",
           "segunda division|ispanya": "comp_segunda_es"
         };
-        const knownId = competitionIds[localName + "|" + localCountry];
+        const knownId = localLeague.openfoot_competition_id || competitionIds[localName + "|" + localCountry];
         const possible = [localName, ...(aliases[localName] || [])];
         const competition = catalog.find((c: any) => knownId ? c.id === knownId :
           possible.some(alias => norm(c.name || "") === alias));
