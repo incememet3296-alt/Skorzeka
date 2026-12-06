@@ -46,7 +46,7 @@ jobs:
 
       - name: Read app version
         id: app-version
-        run: echo "version=$(node -p \"require('./package.json').version\")" >> "$GITHUB_OUTPUT"
+        run: sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/version=\1/p' package.json >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
