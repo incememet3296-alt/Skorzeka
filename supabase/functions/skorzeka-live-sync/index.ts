@@ -9,21 +9,29 @@ const cors = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
 const asInt = (v: any) => Number.isInteger(v) && v >= 0 ? v : null;
 const scoreOf = (item: any, side: "home" | "away") =>
-  asInt(side === "home" ? item.homeScore : item.awayScore) ??
   asInt(item.score?.[side]) ??
+  asInt(side === "home" ? item.homeScore : item.awayScore) ??
+  asInt(side === "home" ? item.homeGoals : item.awayGoals) ??
   asInt(item.fullTimeScore?.[side]) ??
   null;
 const normalizedStatus = (item: any) => {
-  const raw = String(item.status || item.statusDetail || item.period || "").toLowerCase().trim();
-  const detail = String(item.statusDetail || item.period || "").toLowerCase().trim();
+  const raw = String(item.status || item.statusDetail || item.period || "").toLowerCase().trim().replace(/[ -]/g, "_");
+  const detail = String(item.statusDetail || item.period || "").toLowerCase().trim().replace(/[ -]/g, "_");
   if (["postponed", "cancelled", "canceled", "abandoned", "suspended"].includes(raw)) return raw === "canceled" ? "cancelled" : raw;
-  if (["finished", "completed", "ended", "ft", "full_time", "full-time", "aet", "after_extra_time", "pen", "after_penalties"].includes(raw) ||
-      ["ft", "full time", "aet", "after extra time", "pen", "after penalties"].includes(detail)) return "finished";
-  if (["live", "in_progress", "in progress", "1h", "2h", "ht", "halftime", "half_time"].includes(raw) ||
-      ["1h", "2h", "ht", "halftime", "half_time"].includes(detail)) return raw === "ht" || raw === "halftime" || raw === "half_time" || detail === "ht" ? "halftime" : "live";
+  if (["finished", "completed", "ended", "ft", "full_time", "aet", "after_extra_time", "pen", "after_penalties"].includes(raw) ||
+      ["ft", "full_time", "aet", "after_extra_time", "pen", "after_penalties"].includes(detail)) return "finished";
+  if (["live", "in_progress", "1h", "2h", "ht", "halftime", "half_time", "extra_time", "penalties"].includes(raw) ||
+      ["1h", "2h", "ht", "halftime", "half_time", "extra_time", "penalties"].includes(detail)) {
+    return ["ht", "halftime", "half_time"].includes(raw) || detail === "ht" || detail === "halftime" ? "halftime" : "live";
+  }
   if (["scheduled", "not_started", "timed", "ns"].includes(raw)) return "scheduled";
   return null;
 };
+const normTeam = (value: unknown) => String(value || "")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/&/g, " and ")
+  .replace(/\b(fc|cf|sc|afc|club|football|fk|sk|as|ac|the)\b/g, " ")
+  .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -75,30 +83,86 @@ Deno.serve(async (req: Request) => {
       }
       for (const item of Array.isArray(payload.data) ? payload.data : []) if (item?.id) all.set(String(item.id), item);
     }
-    let updated = 0, finishedUpdated = 0, unmatched = 0, ignored = 0;
+
+    // Build a local fixture index once per run. This allows matches imported from
+    // OpenLigaDB or another feed to receive OpenFoot results without sharing IDs.
+    const { data: teams, error: teamsError } = await db.from("teams")
+      .select("id,name,short_name,external_id").limit(5000);
+    if (teamsError) throw new Error("Takım eşleştirme verileri okunamadı: " + teamsError.message);
+    const teamIdsByName = new Map<string, string[]>();
+    const teamById = new Map<string, any>();
+    for (const team of teams || []) {
+      teamById.set(team.id, team);
+      for (const label of [team.name, team.short_name]) {
+        const key = normTeam(label);
+        if (!key) continue;
+        const ids = teamIdsByName.get(key) || [];
+        if (!ids.includes(team.id)) ids.push(team.id);
+        teamIdsByName.set(key, ids);
+      }
+    }
+
+    const minDate = new Date(Date.now() - 4 * 86400000);
+    const maxDate = new Date(Date.now() + 86400000);
+    const { data: fixtures, error: fixturesError } = await db.from("matches")
+      .select("id,external_id,kickoff_at,source_payload,status,home_score,away_score,home_team_id,away_team_id")
+      .gte("kickoff_at", minDate.toISOString()).lte("kickoff_at", maxDate.toISOString()).limit(5000);
+    if (fixturesError) throw new Error("Uygulama maçları okunamadı: " + fixturesError.message);
+
+    const byExternalId = new Map<string, any>();
+    const byOpenFootId = new Map<string, any>();
+    for (const fixture of fixtures || []) {
+      if (fixture.external_id) byExternalId.set(String(fixture.external_id), fixture);
+      const savedId = fixture.source_payload?.openfoot_match_id || fixture.source_payload?.result_sync?.id;
+      if (savedId) byOpenFootId.set(String(savedId), fixture);
+    }
+
+    const findFixture = (item: any) => {
+      const id = String(item.id);
+      const direct = byExternalId.get("openfoot:" + id) || byOpenFootId.get(id);
+      if (direct) return { fixture: direct, method: "provider_id" as const };
+      const homeName = normTeam(item.homeTeam?.name || item.home?.name || item.homeTeamName);
+      const awayName = normTeam(item.awayTeam?.name || item.away?.name || item.awayTeamName);
+      const homeIds = teamIdsByName.get(homeName) || [];
+      const awayIds = teamIdsByName.get(awayName) || [];
+      const kickoff = Date.parse(item.kickoffAt || item.kickoff_at || item.date || "");
+      if (!homeName || !awayName || !Number.isFinite(kickoff) || homeIds.length !== 1 || awayIds.length !== 1) return { fixture: null, method: "unmatched" as const };
+      const candidates = (fixtures || []).filter((f: any) =>
+        f.home_team_id === homeIds[0] && f.away_team_id === awayIds[0] &&
+        Math.abs(Date.parse(f.kickoff_at) - kickoff) <= 8 * 60 * 60 * 1000
+      );
+      if (candidates.length !== 1) return { fixture: null, method: candidates.length > 1 ? "ambiguous" as const : "unmatched" as const };
+      return { fixture: candidates[0], method: "team_time" as const };
+    };
+
+    let updated = 0, finishedUpdated = 0, unmatched = 0, ignored = 0, ambiguous = 0, matchedByTeams = 0;
     for (const item of all.values()) {
-      const externalId = "openfoot:" + item.id;
-      const { data: existing, error: findError } = await db.from("matches")
-        .select("id,source_payload,status,home_score,away_score").eq("external_id", externalId).maybeSingle();
-      if (findError) { errors.push("Maç eşleştirme: " + findError.message); continue; }
-      if (!existing) { unmatched++; continue; }
+      const { fixture: existing, method } = findFixture(item);
+      if (!existing) {
+        if (method === "ambiguous") ambiguous++;
+        else unmatched++;
+        continue;
+      }
       const status = normalizedStatus(item);
       const homeScore = scoreOf(item, "home");
       const awayScore = scoreOf(item, "away");
       if (!status) { ignored++; continue; }
       if (status === "finished" && (homeScore === null || awayScore === null)) {
-        errors.push("Bitiş durumu var ancak skor eksik; maç güvenlik için sonuçlandırılmadı: " + externalId);
+        errors.push("Bitiş durumu var ancak skor eksik; maç sonuçlandırılmadı: " + String(item.id));
         continue;
       }
+      const now = new Date().toISOString();
       const patch: any = {
         status,
         source_payload: {
           ...(existing.source_payload || {}),
+          openfoot_match_id: String(item.id),
           result_sync: item,
-          result_synced_at: new Date().toISOString(),
-          result_provider: "openfoot"
+          result_synced_at: now,
+          result_provider: "openfoot",
+          result_match_link_method: method
         },
-        updated_at: new Date().toISOString()
+        updated_at: now
       };
       if (homeScore !== null) patch.home_score = homeScore;
       if (awayScore !== null) patch.away_score = awayScore;
@@ -108,17 +172,19 @@ Deno.serve(async (req: Request) => {
       if (updateError) errors.push("Maç güncellenemedi: " + updateError.message);
       else {
         updated++;
+        if (method === "team_time") matchedByTeams++;
         if (status === "finished") finishedUpdated++;
+        byOpenFootId.set(String(item.id), { ...existing, ...patch });
       }
     }
     const finalStatus = errors.length ? (updated ? "partial" : "failed") : "success";
     await db.from("data_sync_runs").update({
       finished_at: new Date().toISOString(), status: finalStatus,
       events_seen: all.size, events_inserted: 0, events_updated: updated,
-      details: { dates_checked: dates, live_matches_seen: liveSeen, finished_matches_updated: finishedUpdated, unmatched, ignored, errors, provider: "OpenFoot" },
+      details: { dates_checked: dates, live_matches_seen: liveSeen, finished_matches_updated: finishedUpdated, matched_by_team_and_time: matchedByTeams, unmatched, ambiguous, ignored, errors, provider: "OpenFoot" },
       error_message: errors.length ? errors.join(" | ").slice(0, 2000) : null
     }).eq("id", run.id);
-    return json({ ok: errors.length === 0, status: finalStatus, dates_checked: dates, provider_matches_seen: all.size, live_matches_seen: liveSeen, matches_updated: updated, finished_matches_updated: finishedUpdated, unmatched, ignored, errors });
+    return json({ ok: errors.length === 0, status: finalStatus, dates_checked: dates, provider_matches_seen: all.size, live_matches_seen: liveSeen, matches_updated: updated, finished_matches_updated: finishedUpdated, matched_by_team_and_time: matchedByTeams, unmatched, ambiguous, ignored, errors });
   } catch (error) {
     await db.from("data_sync_runs").update({ finished_at: new Date().toISOString(), status: "failed", error_message: String(error).slice(0, 2000) }).eq("id", run.id);
     return json({ error: String(error) }, 502);
