@@ -16,7 +16,7 @@ SKORZE AI, futbol karşılaşmalarını maç öncesi analiz etmek, olasılık ü
 - **Maç sonrası:** Bu sezon tamamlanan karşılaşmalar, gerçek skor ve varsa önceden kaydedilmiş tahminlerle karşılaştırılır. Ücretsiz kaynakların sağladığı gol dakikaları da gösterilir.
 - **Model performansı:** Sonuçlanmış tahminler üzerinden doğruluk, Brier skoru ve Log Loss hesaplanır.
 - **Yönetici model testi:** Yalnızca aktif liglerin bu sezonunda tamamlanmış maçlar kronolojik sırayla test edilir. Önceki sezonlar test verisine alınmaz.
-- **PWA:** Android tarayıcısından ana ekrana kurulabilir. Android için son test APK'sı [v1.0.12 (build 21) sürümünde](https://github.com/incememet3296-alt/Skorzeka/releases/tag/apk-v1.0.12-build21) yayımlandı. Bu WebView test paketi Google Play üretim imzası taşımaz; Play Store yayını için ayrı özel üretim anahtarı gerekir. Önceki v1.0.6 test paketi kullanılmamalıdır.
+- **PWA:** Android tarayıcısından ana ekrana kurulabilir. Android için son test APK'sı [v1.0.12 (build 25) sürümünde](https://github.com/incememet3296-alt/Skorzeka/releases/tag/apk-v1.0.12-build25) yayımlandı. Bu WebView test paketi Google Play üretim imzası taşımaz; Play Store yayını için ayrı özel üretim anahtarı gerekir. Önceki v1.0.6 test paketi kullanılmamalıdır.
 
 ## Veri kaynakları ve kapsam
 
