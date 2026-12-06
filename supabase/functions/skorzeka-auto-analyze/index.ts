@@ -33,7 +33,7 @@ Deno.serve(async (req: Request) => {
     const { data: fixtures, error } = await db.from("matches")
       .select("id,kickoff_at,status").eq("status", "scheduled")
       .gt("kickoff_at", now.toISOString()).lt("kickoff_at", horizon.toISOString())
-      .order("kickoff_at", { ascending: true }).limit(250);
+      .order("kickoff_at", { ascending: true }).limit(1000);
     if (error) throw new Error("Yaklaşan maçlar alınamadı: " + error.message);
 
     const ids = (fixtures || []).map((m: any) => m.id);
