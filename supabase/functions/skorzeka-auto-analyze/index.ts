@@ -38,9 +38,9 @@ Deno.serve(async (req: Request) => {
 
     const ids = (fixtures || []).map((m: any) => m.id);
     const analyzed = new Set<string>();
-    for (let i = 0; i < ids.length; i += 500) {
+    for (let i = 0; i < ids.length; i += 200) {
       const { data, error: analysisError } = await db.from("analysis_runs")
-        .select("match_id").eq("model_name", MODEL).in("match_id", ids.slice(i, i + 500));
+        .select("match_id").eq("model_name", MODEL).in("match_id", ids.slice(i, i + 200));
       if (analysisError) throw new Error("Mevcut analizler kontrol edilemedi: " + analysisError.message);
       for (const row of data || []) analyzed.add(row.match_id);
     }
