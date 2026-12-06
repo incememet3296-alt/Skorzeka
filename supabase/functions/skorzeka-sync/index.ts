@@ -180,14 +180,15 @@ Deno.serve(async (req: Request) => {
     const { data: allLeagues, error: leagueError } = await db.from("leagues")
       .select("id,name,country,season,openfoot_competition_id").eq("is_active", true);
     if (leagueError) throw new Error("Lig kayıtları alınamadı: " + leagueError.message);
+    const leagueNameKey = (value: unknown) => String(value || "").toLowerCase().trim();
     const requestedLeagueNames = Array.isArray(requestBody.league_names)
-      ? new Set(requestBody.league_names.map((value: unknown) => norm(String(value))))
+      ? new Set(requestBody.league_names.map((value: unknown) => leagueNameKey(value)))
       : null;
     const leagues = (allLeagues || []).filter((league: any) =>
-      !requestedLeagueNames || requestedLeagueNames.has(norm(league.name))
+      !requestedLeagueNames || requestedLeagueNames.has(leagueNameKey(league.name))
     );
     if (requestedLeagueNames && !leagues.length) throw new Error("İstenen ligler aktif lig listesinde bulunamadı.");
-    const leagueByName = new Map((leagues || []).map((l: any) => [norm(l.name), l]));
+    const leagueByName = new Map((leagues || []).map((l: any) => [leagueNameKey(l.name), l]));
     const { data: existingTeams, error: existingTeamsError } = await db.from("teams").select("id,name,country");
     if (existingTeamsError) throw new Error("Mevcut takımlar alınamadı: " + existingTeamsError.message);
     const teamIdByName = new Map<string, string>();
@@ -338,7 +339,7 @@ Deno.serve(async (req: Request) => {
           continue;
         }
         const matches = await response.json();
-        const localLeague = leagueByName.get(norm(leagueSource.name));
+        const localLeague = leagueByName.get(leagueNameKey(leagueSource.name));
         if (!localLeague?.id) continue;
         for (const m of matches || []) {
           // OpenFoot planı etkinse OpenLigaDB yalnızca yaklaşan maçları yeniler; geçmiş maçları çift kaydetmeyiz.
@@ -365,7 +366,7 @@ Deno.serve(async (req: Request) => {
       { key: "POR_1_primeira-liga", name: "Primeira Liga", country: "Portekiz" }
     ];
     for (const leagueSource of supplementalLeagues) {
-      const localLeague: any = leagueByName.get(norm(leagueSource.name));
+      const localLeague: any = leagueByName.get(leagueNameKey(leagueSource.name));
       if (!localLeague?.id) continue;
       const url = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/" + leagueSource.key + "/fixtures_2627.csv";
       const response = await fetch(url, { headers: { "Accept": "text/csv" }, signal: AbortSignal.timeout(15000) });
@@ -553,7 +554,7 @@ Deno.serve(async (req: Request) => {
       { key: "UEFA_1_europa-league", name: "UEFA Europa League" },
       { key: "UEFA_1_conference-league", name: "UEFA Conference League" }
     ]) {
-      const localLeague: any = leagueByName.get(norm(leagueSource.name));
+      const localLeague: any = leagueByName.get(leagueNameKey(leagueSource.name));
       if (!localLeague?.id) continue;
       const response = await fetch("https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/" +
         leagueSource.key + "/results_2627.csv", { headers: { "Accept": "text/csv" }, signal: AbortSignal.timeout(15000) });
@@ -612,7 +613,7 @@ Deno.serve(async (req: Request) => {
       { key: "UEFA_1_europa-league", name: "UEFA Europa League" },
       { key: "UEFA_1_conference-league", name: "UEFA Conference League" }
     ]) {
-      const localLeague: any = leagueByName.get(norm(leagueSource.name));
+      const localLeague: any = leagueByName.get(leagueNameKey(leagueSource.name));
       if (!localLeague?.id) continue;
       const response = await fetch("https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/" +
         leagueSource.key + "/goals_2627.csv", { headers: { "Accept": "text/csv" }, signal: AbortSignal.timeout(15000) });
