@@ -157,6 +157,32 @@ Deno.serve(async (req: Request) => {
   const awayTeam = (teams || []).find((t: any) => t.id === match.away_team_id);
   if (!homeTeam || !awayTeam) return json({ error: "Maçın takım kayıtları eksik." }, 422);
 
+  const { data: standingsRows, error: standingsError } = await db.from("league_standings")
+    .select("team_id,team_name,position,played,won,drawn,lost,goals_for,goals_against,goal_difference,points,form,home_stats,away_stats")
+    .eq("league_id", match.league_id).eq("season", seasonText);
+  const findStanding = (teamId: string, teamName: string) =>
+    (standingsRows || []).find((row: any) => row.team_id === teamId) ||
+    (standingsRows || []).find((row: any) => norm(row.team_name) === norm(teamName)) || null;
+  const homeStanding = findStanding(match.home_team_id, homeTeam.name);
+  const awayStanding = findStanding(match.away_team_id, awayTeam.name);
+  const leagueTableContext = {
+    supported: Boolean(homeStanding || awayStanding),
+    season: seasonText,
+    home: homeStanding ? {
+      position: homeStanding.position, points: homeStanding.points, played: homeStanding.played,
+      goal_difference: homeStanding.goal_difference, form: homeStanding.form,
+      home_record: homeStanding.home_stats
+    } : null,
+    away: awayStanding ? {
+      position: awayStanding.position, points: awayStanding.points, played: awayStanding.played,
+      goal_difference: awayStanding.goal_difference, form: awayStanding.form,
+      away_record: awayStanding.away_stats
+    } : null,
+    lookup_error: standingsError?.message || null,
+    applied_to_probabilities: false,
+    note: "Puan durumu ve son beş maç formu analiz bağlamına eklenir. Bu sinyal, kronolojik geriye dönük test tamamlanana kadar olasılıkları doğrudan değiştirmez."
+  };
+
   const { data: homeRows, error: homeError } = await db.from("matches").select("id,home_team_id,away_team_id,home_score,away_score,kickoff_at,league_id").gte("kickoff_at", seasonStartIso).lt("kickoff_at", seasonEndIso).or("home_team_id.eq." + match.home_team_id + ",away_team_id.eq." + match.home_team_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(20);
   const { data: awayRows, error: awayError } = await db.from("matches").select("id,home_team_id,away_team_id,home_score,away_score,kickoff_at,league_id").gte("kickoff_at", seasonStartIso).lt("kickoff_at", seasonEndIso).or("home_team_id.eq." + match.away_team_id + ",away_team_id.eq." + match.away_team_id).eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null).lt("kickoff_at", match.kickoff_at).order("kickoff_at", { ascending: false }).limit(20);
   if (homeError || awayError) return json({ error: "Takım geçmişi alınamadı." }, 500);
@@ -577,6 +603,7 @@ Deno.serve(async (req: Request) => {
     },
     fixture_load: { home: homeFixtureLoad, away: awayFixtureLoad, note: "Dinlenme ve maç yoğunluğu yalnızca kayıtlı geçmiş maçlardan hesaplanır; seyahat mesafesi ve antrenman yükü dahil değildir. Bu bağlam verileri henüz olasılık ağırlığına eklenmez." },
     head_to_head: h2h,
+    league_table_context: leagueTableContext,
     match_statistics: { home: homeMatchStats, away: awayMatchStats, note: "İstatistik kapsamı lige ve maç kaynağına göre değişir; eksik alanlar sıfır kabul edilmez ve henüz gol modeline ağırlık olarak eklenmez." },
     player_availability: {
       supported: availabilitySupported,
