@@ -226,11 +226,44 @@ Deno.serve(async (req: Request) => {
       };
       for (const localLeague of leagues || []) {
         const localName = norm(localLeague.name);
+        const localCountry = norm(localLeague.country || "");
+        const competitionIds: Record<string, string> = {
+          "super lig|turkiye": "comp_super_lig_tr",
+          "bundesliga|almanya": "comp_bundesliga_de",
+          "premier league|ingiltere": "comp_premier_league_eng",
+          "la liga|ispanya": "comp_laliga_es",
+          "serie a|italya": "comp_serie_a_it",
+          "ligue 1|fransa": "comp_ligue_1_fr",
+          "eredivisie|hollanda": "comp_eredivisie_nl",
+          "primeira liga|portekiz": "comp_primeira_liga_pt",
+          "uefa champions league|avrupa": "comp_uefa_champions_league",
+          "uefa europa league|avrupa": "comp_uefa_europa_league",
+          "uefa conference league|avrupa": "comp_uefa_conference_league",
+          "championship|ingiltere": "comp_championship_eng",
+          "league one|ingiltere": "comp_league_one_eng",
+          "league two|ingiltere": "comp_league_two_eng",
+          "2 bundesliga|almanya": "comp_2_bundesliga_de",
+          "3 liga|almanya": "comp_3_liga_de",
+          "dfb pokal|almanya": "comp_dfb_pokal_de",
+          "ligue 2|fransa": "comp_ligue_2_fr",
+          "pro league|belcika": "comp_pro_league_be",
+          "scottish premiership|iskocya": "comp_scottish_prem_sco",
+          "superliga romaniei|romanya": "comp_superliga_ro",
+          "liga profesional|arjantin": "comp_liga_profesional_arg",
+          "serie a|brezilya": "comp_brasileirao_bra",
+          "j1 league|japonya": "comp_j1_league_jpn",
+          "j2 league|japonya": "comp_j2_league_jpn",
+          "liga mx|meksika": "comp_liga_mx_mex",
+          "segunda division|ispanya": "comp_segunda_es"
+        };
+        const knownId = competitionIds[localName + "|" + localCountry];
         const possible = [localName, ...(aliases[localName] || [])];
-        const competition = catalog.find((c: any) => possible.some(alias => norm(c.name || "").includes(alias) || alias.includes(norm(c.name || ""))));
+        const competition = catalog.find((c: any) => knownId ? c.id === knownId :
+          possible.some(alias => norm(c.name || "") === alias));
         if (!competition?.id) continue;
         const startYear = Number(localLeague.season || 2026);
-        const season = String(startYear) + "/" + String((startYear + 1) % 100).padStart(2, "0");
+        const fallbackSeason = String(startYear) + "/" + String((startYear + 1) % 100).padStart(2, "0");
+        const season = String(competition.currentSeason || fallbackSeason);
         // Retrieve each league season with the provider cursor. The bounded page count
         // keeps the free-plan request budget predictable.
         let competitionHadData = false;
