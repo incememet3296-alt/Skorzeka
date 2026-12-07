@@ -10,11 +10,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
-    private lateinit var progress: ProgressBar
 
     inner class SkorzeBridge {
         @JavascriptInterface
@@ -31,10 +29,6 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.rgb(8, 17, 31))
         }
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true
-            visibility = View.VISIBLE
-        }
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -47,11 +41,9 @@ class MainActivity : Activity() {
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    progress.setVisibility(View.VISIBLE)
                     if (url?.startsWith("https://skorzeka-one.vercel.app") != true) view?.removeJavascriptInterface("SkorzeAndroid")
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    progress.setVisibility(View.GONE)
                     if (url?.startsWith("https://skorzeka-one.vercel.app") == true) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
                 }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -60,7 +52,6 @@ class MainActivity : Activity() {
                 }
             }
         }
-        root.addView(progress, LinearLayout.LayoutParams(-1, 4))
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         if (savedInstanceState == null) webView.loadUrl("https://skorzeka-one.vercel.app") else webView.restoreState(savedInstanceState)
