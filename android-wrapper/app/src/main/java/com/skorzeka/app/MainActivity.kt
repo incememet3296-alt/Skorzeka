@@ -57,6 +57,21 @@ class MainActivity : Activity() {
         if (savedInstanceState == null) webView.loadUrl("https://skorzeka-one.vercel.app") else webView.restoreState(savedInstanceState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!::webView.isInitialized) return
+        val prefs = getSharedPreferences("skorze_bridge", MODE_PRIVATE)
+        val couponText = prefs.getString("pending_nesine_coupon_text", null) ?: return
+        prefs.edit().remove("pending_nesine_coupon_text").apply()
+        val quoted = org.json.JSONObject.quote(couponText)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('skorze:nesine-coupon',{detail:$quoted}));",
+                null
+            )
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) { webView.saveState(outState); super.onSaveInstanceState(outState) }
     @Deprecated("Deprecated in Android 13; retained for back navigation compatibility")
     override fun onBackPressed() { if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed() }
