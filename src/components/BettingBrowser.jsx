@@ -106,12 +106,19 @@ function readPageStats(text) {
   }).filter(Boolean);
 }
 
-function pageMatchTitle(page) {
+function extractPageTeams(page) {
   const candidates = [page?.title, ...(page?.headings || [])].filter(Boolean);
   for (const value of candidates) {
     const match = String(value).match(/^(.{2,65}?)\s+(?:vs?\.?|versus|[-–—])\s+(.{2,65}?)(?:\s*[|·].*)?$/i);
-    if (match) return match[1].trim() + " – " + match[2].trim();
+    if (match) return { home: match[1].trim(), away: match[2].trim() };
   }
+  return null;
+}
+
+function pageMatchTitle(page) {
+  const teams = extractPageTeams(page);
+  if (teams) return teams.home + " – " + teams.away;
+  const candidates = [page?.title, ...(page?.headings || [])].filter(Boolean);
   return candidates[0] || "Maç bilgisi sayfadan okunuyor";
 }
 
@@ -120,6 +127,8 @@ export default function BettingBrowser({ externalPage = null }) {
   const [couponReceived, setCouponReceived] = useState(false);
   const [sourcePage, setSourcePage] = useState(null);
   const [sourcePageError, setSourcePageError] = useState("");
+  const [sourceAnalysis, setSourceAnalysis] = useState(null);
+  const [sourceAnalysisStatus, setSourceAnalysisStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -240,6 +249,56 @@ export default function BettingBrowser({ externalPage = null }) {
     };
   };
 
+  useEffect(() => {
+    if (!sourcePage) return;
+    let cancelled = false;
+    const runSourceAnalysis = async () => {
+      setSourceAnalysis(null);
+      setSourceAnalysisStatus("Maç takımları SKORZE AI haftalık fikstüründe aranıyor...");
+      const teams = extractPageTeams(sourcePage);
+      if (!teams) {
+        setSourceAnalysisStatus("Sayfa başlığından iki takım güvenilir biçimde ayırt edilemedi. Okunabilen istatistikler yukarıda gösteriliyor; yanlış maç için tahmin üretilmedi.");
+        return;
+      }
+      const now = new Date();
+      const weekEnd = getWeekEnd();
+      const { data: fixtures, error: fixtureError } = await supabase.from("matches")
+        .select("id,league_id,home_team_id,away_team_id,kickoff_at,status")
+        .eq("status", "scheduled").gt("kickoff_at", now.toISOString())
+        .lt("kickoff_at", weekEnd.toISOString()).order("kickoff_at", { ascending: true }).limit(600);
+      if (fixtureError) throw fixtureError;
+      if (!fixtures?.length) {
+        setSourceAnalysisStatus("Bu haftanın başlamamış kayıtlı fikstüründe eşleşme yok. Kaynak sayfası istatistikleri gösteriliyor; model tahmini oluşturulmadı.");
+        return;
+      }
+      const teamIds = [...new Set(fixtures.flatMap(f => [f.home_team_id, f.away_team_id]).filter(Boolean))];
+      const { data: teamsRows, error: teamsError } = await supabase.from("teams").select("id,name").in("id", teamIds);
+      if (teamsError) throw teamsError;
+      const teamNames = new Map((teamsRows || []).map(team => [team.id, team.name]));
+      const candidates = fixtures.map(fixture => ({
+        fixture,
+        homeScore: nameScore(teams.home, teamNames.get(fixture.home_team_id)),
+        awayScore: nameScore(teams.away, teamNames.get(fixture.away_team_id))
+      })).filter(item => item.homeScore >= 0.72 && item.awayScore >= 0.72)
+        .sort((a, b) => (b.homeScore + b.awayScore) - (a.homeScore + a.awayScore));
+      if (!candidates.length || (candidates[1] && (candidates[0].homeScore + candidates[0].awayScore) - (candidates[1].homeScore + candidates[1].awayScore) < 0.12)) {
+        setSourceAnalysisStatus("Takımlar haftalık fikstürle kesin eşleşmedi. Yanlış karşılaşma analiz edilmedi; yalnızca kaynakta okunan istatistikler gösteriliyor.");
+        return;
+      }
+      const fixture = candidates[0].fixture;
+      const result = await analyzeOne({ fixture });
+      if (cancelled) return;
+      const leagueResult = await supabase.from("leagues").select("name").eq("id", fixture.league_id).maybeSingle();
+      if (cancelled) return;
+      setSourceAnalysis({ teams, fixture, competition: leagueResult.data?.name || "Lig bilgisi yok", result });
+      setSourceAnalysisStatus("Fikstür doğrulandı ve SKORZE AI model analizi tamamlandı.");
+    };
+    runSourceAnalysis().catch(error => {
+      if (!cancelled) setSourceAnalysisStatus(error?.message || "Model analizi tamamlanamadı.");
+    });
+    return () => { cancelled = true; };
+  }, [sourcePage]);
+
   const analyzeAll = async () => {
     if (!matches.length || busy) return;
     setBusy(true); setError(""); setNotice("Kupon maçları haftalık fikstürle eşleştiriliyor...");
@@ -301,8 +360,18 @@ export default function BettingBrowser({ externalPage = null }) {
       <div style={{marginTop:14,padding:14,borderRadius:10,background:"rgba(45,212,191,.07)"}}>
         <b>SKORZE AI · Sayfa verisi analizi</b>
         <p className="muted" style={{fontSize:13,margin:"7px 0 0"}}>{pageStats.length ? "Bu kutu, kaynak sayfasında görünen istatistikleri okudu. Değerler kaynaktaki sıralamayla gösterilir; takım tarafı kesin eşleştirilemeyen veriler ev sahibi/deplasman diye etiketlenmez." : "Maç sayfasının metni alındı. İstatistikler kaynak sayfasının HTML yapısına göre değiştiğinden bu aktarımda sayısal istatistik bulunamadı."}</p>
-        <small className="muted">Bu veriler kaynak sayfasından alınmıştır. Model olasılığı veya kesin sonuç tahmini değildir.</small>
+        <small className="muted">Kaynak sayfasında görünen değerlerdir; veri alınamayan alanlar tahmin edilmez.</small>
       </div>
+      {sourceAnalysisStatus && <div className="muted" style={{fontSize:13,marginTop:12}}>{sourceAnalysisStatus}</div>}
+      {sourceAnalysis?.result?.probabilities && <div style={{marginTop:14,padding:14,borderRadius:10,border:"1px solid var(--border,#293344)"}}>
+        <div className="eyebrow">SKORZE AI · V7 MODEL TAHMİNİ</div>
+        <b>{sourceAnalysis.teams.home} – {sourceAnalysis.teams.away}</b>
+        <div className="muted" style={{fontSize:12,marginTop:4}}>{sourceAnalysis.competition} · {new Date(sourceAnalysis.fixture.kickoff_at).toLocaleString("tr-TR")}</div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(110px,1fr))",gap:8,marginTop:12}}>
+          {[["Ev sahibi", "home_win"],["Beraberlik","draw"],["Deplasman","away_win"],["2,5 üst","over_2_5"],["KG var","btts_yes"]].map(([label,key]) => sourceAnalysis.result.probabilities[key] == null ? null : <div key={key} style={{padding:10,borderRadius:8,background:"rgba(255,255,255,.04)"}}><small className="muted">{label}</small><b style={{display:"block",fontSize:19,marginTop:4}}>%{Number(sourceAnalysis.result.probabilities[key]).toFixed(1)}</b></div>)}
+        </div>
+        <small className="muted" style={{display:"block",marginTop:10}}>Model olasılıkları SKORZE AI'nin kayıtlı geçmiş maç verilerinden hesaplanır. Kaynak sayfasındaki anlık istatistikler ayrı gösterilir ve mevcut model olasılıklarına doğrudan eklenmez.</small>
+      </div>}
       <details style={{marginTop:12}}>
         <summary style={{cursor:"pointer",fontWeight:700}}>Okunan sayfa metnini göster</summary>
         <pre style={{whiteSpace:"pre-wrap",maxHeight:260,overflow:"auto",fontSize:11,padding:12,background:"rgba(0,0,0,.18)",borderRadius:8}}>{String(sourcePage.text || "").slice(0,12000)}</pre>
