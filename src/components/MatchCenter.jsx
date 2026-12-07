@@ -105,12 +105,12 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const teams = new Map(teamRows.map(t => [t.id, t]));
     const leagues = new Map(leagueRows.map(l => [l.id, l]));
     const settledByAnalysis = {};
-    for (const prediction of predictionResult.data || []) {
+    for (const prediction of predictionRows) {
       if (!settledByAnalysis[prediction.analysis_run_id]) settledByAnalysis[prediction.analysis_run_id] = {};
       settledByAnalysis[prediction.analysis_run_id][prediction.market + "|" + prediction.selection] = prediction.result;
     }
     const latestReports = {};
-    for (const run of analysisResult.data || []) {
+    for (const run of analysisRows) {
       if (!latestReports[run.match_id]) latestReports[run.match_id] = {
         analysis_id: run.id, probabilities: run.probabilities, metrics: publicAnalysisMetrics(run.metrics),
         confidence: Number(run.confidence), summary: run.summary, created_at: run.created_at, model_name: run.model_name,
