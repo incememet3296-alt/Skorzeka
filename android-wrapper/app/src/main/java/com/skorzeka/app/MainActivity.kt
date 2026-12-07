@@ -47,11 +47,11 @@ class MainActivity : Activity() {
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    progress.setVisibility(View.VISIBLE)
+                    progress.visibility = View.VISIBLE
                     if (url?.startsWith("https://skorzeka-one.vercel.app") != true) view?.removeJavascriptInterface("SkorzeAndroid")
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    progress.setVisibility(View.GONE)
+                    progress.visibility = View.GONE
                     if (url?.startsWith("https://skorzeka-one.vercel.app") == true) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
                 }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
