@@ -60,14 +60,23 @@ export default function BettingBrowser() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const acceptIncoming = (incoming) => {
+      if (!incoming || !String(incoming).trim()) return;
+      const value = String(incoming).trim().slice(0, 80000);
+      setSharedText(value);
+      setMatches(extractMatches(value));
+      setNotice("Nesine sayfasından içerik alındı. Bulunan maçları ve seçimleri kontrol et.");
+      setError("");
+    };
     const p = new URLSearchParams(window.location.search);
     const incoming = [p.get("title"), p.get("text"), p.get("url"), p.get("shared_text")].filter(Boolean).join("\n");
     if (incoming) {
-      setSharedText(incoming);
-      setMatches(extractMatches(incoming));
-      setNotice("Nesine paylaşım içeriği alındı. Bulunan karşılaşmaları kontrol et.");
+      acceptIncoming(incoming);
       window.history.replaceState({}, "", window.location.pathname);
     }
+    const onNesineCoupon = (event) => acceptIncoming(event?.detail);
+    window.addEventListener("skorze:nesine-coupon", onNesineCoupon);
+    return () => window.removeEventListener("skorze:nesine-coupon", onNesineCoupon);
   }, []);
 
   const parse = () => {
