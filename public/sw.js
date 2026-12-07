@@ -1,14 +1,18 @@
-const CACHE_NAME = "skorze-ai-shell-v6";
+const CACHE_NAME = "skorze-ai-shell-v7";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/skorzeka.svg"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)));
+  // Activate the latest deployed worker without waiting for the app to be closed.
   self.skipWaiting();
 });
 
 self.addEventListener("activate", event => {
   event.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))))
+    caches.keys().then(keys => Promise.all(
+      keys.filter(key => key.startsWith("skorze-ai-shell-") && key !== CACHE_NAME)
+        .map(key => caches.delete(key))
+    ))
   );
   self.clients.claim();
 });
@@ -28,17 +32,23 @@ self.addEventListener("fetch", event => {
   }
 
   if (event.request.method !== "GET" || requestUrl.origin !== self.location.origin) return;
-  if (event.request.mode === "navigate") {
-    event.respondWith(fetch(event.request).catch(() => caches.match("/")));
-    return;
-  }
+
+  // Network-first: deploys are fetched immediately; the cache is only an offline fallback.
   event.respondWith(
-    caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
-      if (response.ok) {
+    fetch(event.request).then(response => {
+      if (response.ok && response.type === "basic") {
         const copy = response.clone();
         caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
       }
       return response;
-    }))
+    }).catch(async () => {
+      const cached = await caches.match(event.request);
+      if (cached) return cached;
+      if (event.request.mode === "navigate") {
+        const shell = await caches.match("/");
+        if (shell) return shell;
+      }
+      return Response.error();
+    })
   );
 });
