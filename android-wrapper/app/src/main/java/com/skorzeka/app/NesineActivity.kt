@@ -12,12 +12,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 
 class NesineActivity : Activity() {
     private lateinit var webView: WebView
-    private lateinit var progress: ProgressBar
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,29 +32,7 @@ class NesineActivity : Activity() {
         bar.addView(title)
         bar.addView(close)
 
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
-        webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.loadsImagesAutomatically = true
-            settings.javaScriptCanOpenWindowsAutomatically = true
-            settings.setSupportMultipleWindows(false)
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            webChromeClient = WebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { progress.setVisibility(View.VISIBLE) }
-                override fun onPageFinished(view: WebView?, url: String?) { progress.setVisibility(View.GONE) }
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val uri = request?.url ?: return false
-                    return uri.scheme != "https" && uri.scheme != "http"
-                }
-            }
-        }
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
-        root.addView(progress, LinearLayout.LayoutParams(-1, 4))
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         if (savedInstanceState == null) webView.loadUrl("https://www.nesine.com/") else webView.restoreState(savedInstanceState)
