@@ -17,6 +17,14 @@ class MatchSourceActivity : Activity() {
     private lateinit var webView: WebView
     private var sourceName: String = "Maç kaynağı"
 
+    private fun isAllowedSourceHost(host: String?): Boolean {
+        val value = (host ?: "").lowercase()
+        return value == "sofascore.com" || value.endsWith(".sofascore.com") ||
+            value == "fotmob.com" || value.endsWith(".fotmob.com") ||
+            value == "flashscore.com" || value.endsWith(".flashscore.com") ||
+            value == "flashscore.com.tr" || value.endsWith(".flashscore.com.tr")
+    }
+
     private fun sourceUrl(source: String): String = when (source.lowercase()) {
         "sofascore" -> "https://www.sofascore.com/"
         "fotmob" -> "https://www.fotmob.com/"
@@ -44,10 +52,21 @@ class MatchSourceActivity : Activity() {
             settings.setSupportMultipleWindows(false)
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            addJavascriptInterface(PageBridge(), "SkorzePageBridge")
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) { super.onPageFinished(view, url); injectAnalyzeButton() }
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    if (!isAllowedSourceHost(android.net.Uri.parse(url ?: "").host)) view?.removeJavascriptInterface("SkorzePageBridge")
+                }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (isAllowedSourceHost(android.net.Uri.parse(url ?: "").host)) {
+                        view?.addJavascriptInterface(PageBridge(), "SkorzePageBridge")
+                        injectAnalyzeButton()
+                    } else {
+                        view?.removeJavascriptInterface("SkorzePageBridge")
+                    }
+                }
             }
         }
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
