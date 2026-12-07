@@ -245,6 +245,17 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
           </div>
           <div className="mc-match-bottom">
             <small>Kaynak: {sourceTR(match.source)}</small>
+          <div className="mc-reference-sites" aria-label="Harici maç kaynakları">
+            <span>Kaynak sitelerde incele:</span>
+            {[
+              ["SofaScore", "sofascore.com"],
+              ["FotMob", "fotmob.com"],
+              ["Flashscore", "flashscore.com"]
+            ].map(([label, domain]) => {
+              const q = encodeURIComponent(`${match.home?.name || ""} ${match.away?.name || ""} ${match.league?.name || ""} ${new Date(match.kickoff_at).toLocaleDateString("tr-TR")}`);
+              return <a key={domain} href={`https://www.google.com/search?q=${encodeURIComponent("site:" + domain + " ")}${q}`} target="_blank" rel="noopener noreferrer">{label} ↗</a>;
+            })}
+          </div>
             <div className="mc-match-actions">
               <button className={"mc-fav " + (favoriteIds.has(match.id) ? "active" : "")} onClick={() => toggleFavorite(match.id)}><Heart size={13} fill={favoriteIds.has(match.id) ? "currentColor" : "none"}/>{favoriteIds.has(match.id) ? "Takipte" : "Takip et"}</button>
               <button className="mc-analyze" onClick={() => analyze(match)} disabled={busy || !!report || match.status !== "scheduled" || new Date(match.kickoff_at).getTime() <= Date.now()}>
