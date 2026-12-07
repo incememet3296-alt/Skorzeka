@@ -86,12 +86,54 @@ function getWeekEnd() {
   return start;
 }
 
-export default function BettingBrowser() {
+function parseSourcePage(raw) {
+  try { return typeof raw === "string" ? JSON.parse(raw) : raw; }
+  catch { return { source: "Harici kaynak", title: "", url: "", text: String(raw || "") }; }
+}
+
+function readPageStats(text) {
+  const definitions = [
+    ["Topa sahip olma", /(?:topa sahip olma|possession)[^\\d]{0,50}(\\d{1,3})\\s*%?[^\\d]{0,30}(\\d{1,3})\\s*%?/i],
+    ["Şut", /(?:toplam şut|shots|total shots)[^\\d]{0,50}(\\d{1,2})[^\\d]{0,30}(\\d{1,2})/i],
+    ["İsabetli şut", /(?:isabetli şut|shots on target)[^\\d]{0,50}(\\d{1,2})[^\\d]{0,30}(\\d{1,2})/i],
+    ["Korner", /(?:korner|corners)[^\\d]{0,50}(\\d{1,2})[^\\d]{0,30}(\\d{1,2})/i],
+    ["Faul", /(?:faul|fouls)[^\\d]{0,50}(\\d{1,2})[^\\d]{0,30}(\\d{1,2})/i],
+    ["Beklenen gol (xG)", /(?:beklenen gol|expected goals|xg)[^\\d]{0,50}(\\d+(?:[.,]\\d+)?)[^\\d]{0,30}(\\d+(?:[.,]\\d+)?)/i]
+  ];
+  return definitions.map(([label, pattern]) => {
+    const match = String(text || "").match(pattern);
+    return match ? { label, home: match[1], away: match[2] } : null;
+  }).filter(Boolean);
+}
+
+function pageMatchTitle(page) {
+  const candidates = [page?.title, ...(page?.headings || [])].filter(Boolean);
+  for (const value of candidates) {
+    const match = String(value).match(/^(.{2,65}?)\\s+(?:vs?\\.?|versus|[-–—])\\s+(.{2,65}?)(?:\\s*[|·].*)?$/i);
+    if (match) return match[1].trim() + " – " + match[2].trim();
+  }
+  return candidates[0] || "Maç bilgisi sayfadan okunuyor";
+}
+
+export default function BettingBrowser({ externalPage = null }) {
   const [matches, setMatches] = useState([]);
   const [couponReceived, setCouponReceived] = useState(false);
+  const [sourcePage, setSourcePage] = useState(null);
+  const [sourcePageError, setSourcePageError] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!externalPage) return;
+    const parsed = parseSourcePage(externalPage);
+    if (!parsed?.text && !parsed?.title) {
+      setSourcePageError("Kaynak sayfasından okunabilir maç bilgisi alınamadı.");
+      return;
+    }
+    setSourcePage(parsed);
+    setSourcePageError("");
+  }, [externalPage]);
 
   useEffect(() => {
     const acceptIncoming = (incoming) => {
@@ -231,8 +273,42 @@ export default function BettingBrowser() {
   const completed = useMemo(() => matches.filter(m => m.status === "done").length, [matches]);
   const evaluatedSelections = useMemo(() => matches.filter(m => m.status === "done" && m.selection && Number.isFinite(Number(m.result?.probabilities?.[m.selection]))), [matches]);
 
+  const pageStats = useMemo(() => sourcePage ? readPageStats(sourcePage.text) : [], [sourcePage]);
+  const pageTextLength = sourcePage?.text?.length || 0;
+
   return <div className="betting-browser-page">
-    <div className="page-title"><div><div className="eyebrow">SKORZE AI / NESİNE KUPON ANALİZİ</div><h1>Kuponunu <em>analiz et.</em></h1><p>Nesine kuponunu aktar. Maçlar otomatik tanınır, haftalık fikstürden doğrulanır ve tek tek analiz edilir. Manuel takım, lig, tarih veya bahis girişi gerekmez.</p></div></div>
+    <div className="page-title"><div><div className="eyebrow">SKORZE AI / HARİCİ MAÇ KAYNAKLARI</div><h1>Maç verisini <em>oku ve analiz et.</em></h1><p>SofaScore, FotMob veya Flashscore'u uygulama içinde aç. Maç sayfasındaki “Bu maçı analiz et” düğmesiyle görünen bilgileri SKORZE AI'ye aktar.</p></div></div>
+    <section className="surface" style={{padding:22,maxWidth:900,marginBottom:18}}>
+      <b>Harici kaynaklarda maç ara</b>
+      <p className="muted" style={{fontSize:13}}>Kaynak seç, maçın detay sayfasına gir ve sayfanın altındaki analiz düğmesine dokun.</p>
+      <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+        {["SofaScore","FotMob","Flashscore"].map(source => <button key={source} type="button" className="btn-primary" onClick={() => {
+          if (window.SkorzeAndroid?.openMatchSource) window.SkorzeAndroid.openMatchSource(source.toLowerCase());
+          else setSourcePageError("Bu özellik için güncel Android APK sürümünü yüklemen gerekiyor.");
+        }}>{source} içinde aç</button>)}
+      </div>
+      {sourcePageError && <div className="auth-alert error" style={{marginTop:12}}>{sourcePageError}</div>}
+    </section>
+    {sourcePage && <section className="surface" style={{padding:22,maxWidth:900,marginBottom:18}}>
+      <div className="eyebrow">KAYNAK SAYFASI OKUNDU</div>
+      <h2 style={{margin:"6px 0"}}>{pageMatchTitle(sourcePage)}</h2>
+      <div className="muted" style={{fontSize:12}}>{sourcePage.source} · {sourcePage.captured_at ? new Date(sourcePage.captured_at).toLocaleString("tr-TR") : "Aktarıldı"} · {pageTextLength.toLocaleString("tr-TR")} karakter</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,marginTop:16}}>
+        {pageStats.length ? pageStats.map(stat => <div key={stat.label} style={{padding:12,border:"1px solid var(--border,#293344)",borderRadius:10}}>
+          <small className="muted">{stat.label}</small><b style={{display:"block",fontSize:20,marginTop:5}}>{stat.home} – {stat.away}</b><small className="muted">Sayfadaki ilk / ikinci değer</small>
+        </div>) : <div className="muted" style={{gridColumn:"1/-1",padding:12}}>Sayfadan maç metni alındı ancak bilinen istatistik çiftleri otomatik ayırt edilemedi. Kaynağın gösterdiği içerik aşağıda incelenebilir.</div>}
+      </div>
+      <div style={{marginTop:14,padding:14,borderRadius:10,background:"rgba(45,212,191,.07)"}}>
+        <b>SKORZE AI · Sayfa verisi analizi</b>
+        <p className="muted" style={{fontSize:13,margin:"7px 0 0"}}>{pageStats.length ? "Bu kutu, kaynak sayfasında görünen istatistikleri okudu. Değerler kaynaktaki sıralamayla gösterilir; takım tarafı kesin eşleştirilemeyen veriler ev sahibi/deplasman diye etiketlenmez." : "Maç sayfasının metni alındı. İstatistikler kaynak sayfasının HTML yapısına göre değiştiğinden bu aktarımda sayısal istatistik bulunamadı."}</p>
+        <small className="muted">Bu veriler kaynak sayfasından alınmıştır. Model olasılığı veya kesin sonuç tahmini değildir.</small>
+      </div>
+      <details style={{marginTop:12}}>
+        <summary style={{cursor:"pointer",fontWeight:700}}>Okunan sayfa metnini göster</summary>
+        <pre style={{whiteSpace:"pre-wrap",maxHeight:260,overflow:"auto",fontSize:11,padding:12,background:"rgba(0,0,0,.18)",borderRadius:8}}>{String(sourcePage.text || "").slice(0,12000)}</pre>
+      </details>
+      <a className="text-action" href={sourcePage.url} target="_blank" rel="noreferrer">Kaynak sayfayı görüntüle</a>
+    </section>
     <section className="surface" style={{padding:22,maxWidth:900}}>
       <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:14}}><div className="feature-icon"><Share2 size={20}/></div><div><b>1. Nesine kuponunu aktar</b><div className="muted" style={{fontSize:13,marginTop:3}}>Kuponunu Nesine içinde hazırla, üst çubuktaki “Kuponu aktar” düğmesine bas.</div></div></div>
       <button type="button" className="btn-primary" onClick={() => { if (window.SkorzeAndroid?.openNesine) window.SkorzeAndroid.openNesine(); else setError("Nesine’yi uygulama içinde açmak için güncel SKORZE AI APK sürümünü yüklemen gerekiyor."); }} style={{display:"inline-flex",alignItems:"center",gap:8}}>Nesine’yi uygulama içinde aç</button>
