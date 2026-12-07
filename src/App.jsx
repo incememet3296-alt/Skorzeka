@@ -332,8 +332,7 @@ function App() {
         </>}
         {active === "admin" && isAdmin && <AdminDashboard data={adminData} loading={adminLoading} error={adminError} onRefresh={() => setAdminRefresh(value => value + 1)}/>}
         {(active === "matches" || active === "prematch" || active === "saved") && <MatchCenter isAdmin={isAdmin} mode={active} />}
-        {active === "browser" && <BettingBrowser />}
-        {active === "external" && <ExternalMatchAnalyzer />}
+        {active === "external" && <BettingBrowser />}
         {active === "live" && <LiveCenter />}
         {active === "postmatch" && <PostMatchReview />}
         {active === "accuracy" && <ModelPerformance isAdmin={isAdmin} />}
