@@ -9,12 +9,14 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
 class MatchSourceActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var analyzeButton: Button
     private var sourceName: String = "Maç kaynağı"
 
     private fun isAllowedSourceHost(host: String?): Boolean {
@@ -37,12 +39,32 @@ class MatchSourceActivity : Activity() {
         sourceName = intent.getStringExtra("source") ?: "Maç kaynağı"
         window.statusBarColor = Color.rgb(8, 17, 31)
         window.navigationBarColor = Color.rgb(8, 17, 31)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(8, 17, 31)) }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(8, 4, 8, 4) }
-        val back = Button(this).apply { text = "Geri"; setOnClickListener { if (webView.canGoBack()) webView.goBack() else finish() } }
-        val title = TextView(this).apply { text = sourceName; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(8, 17, 31))
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8, 4, 8, 4)
+        }
+        val back = Button(this).apply {
+            text = "Geri"
+            setOnClickListener { if (webView.canGoBack()) webView.goBack() else finish() }
+        }
+        val title = TextView(this).apply {
+            text = sourceName
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
         val close = Button(this).apply { text = "Kapat"; setOnClickListener { finish() } }
-        bar.addView(back); bar.addView(title); bar.addView(close)
+        bar.addView(back)
+        bar.addView(title)
+        bar.addView(close)
+
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -56,56 +78,86 @@ class MatchSourceActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    if (!isAllowedSourceHost(android.net.Uri.parse(url ?: "").host)) view?.removeJavascriptInterface("SkorzePageBridge")
+                    analyzeButton.visibility = android.view.View.GONE
+                    if (!isAllowedSourceHost(android.net.Uri.parse(url ?: "").host)) {
+                        view?.removeJavascriptInterface("SkorzePageBridge")
+                    }
                 }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (isAllowedSourceHost(android.net.Uri.parse(url ?: "").host)) {
                         view?.addJavascriptInterface(PageBridge(), "SkorzePageBridge")
-                        injectAnalyzeButton()
+                        analyzeButton.visibility = android.view.View.VISIBLE
+                        analyzeButton.isEnabled = true
+                        analyzeButton.text = "⚡ Bu maçı analiz et"
                     } else {
                         view?.removeJavascriptInterface("SkorzePageBridge")
+                        analyzeButton.visibility = android.view.View.GONE
                     }
                 }
             }
         }
+
+        analyzeButton = Button(this).apply {
+            text = "⚡ Bu maçı analiz et"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(0, 117, 111)))
+            elevation = 14f
+            visibility = android.view.View.GONE
+            setOnClickListener { captureCurrentPage() }
+        }
+
+        val pageFrame = FrameLayout(this)
+        pageFrame.addView(webView, FrameLayout.LayoutParams(-1, -1))
+        val buttonParams = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            val margin = (16 * resources.displayMetrics.density).toInt()
+            setMargins(margin, margin, margin, margin + (8 * resources.displayMetrics.density).toInt())
+        }
+        pageFrame.addView(analyzeButton, buttonParams)
+
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
-        root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(pageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+
         if (savedInstanceState == null) webView.loadUrl(sourceUrl(sourceName)) else webView.restoreState(savedInstanceState)
     }
 
-    private fun injectAnalyzeButton() {
-        val source = org.json.JSONObject.quote(sourceName)
+    private fun captureCurrentPage() {
+        if (!::webView.isInitialized || !::analyzeButton.isInitialized) return
+        analyzeButton.isEnabled = false
+        analyzeButton.text = "Veriler okunuyor..."
         val script = """
-          (function() {
-            function install() {
-              if (!document.body || document.getElementById('skorze-page-analyze')) return;
-              var button = document.createElement('button');
-              button.id = 'skorze-page-analyze';
-              button.textContent = '⚡ Bu maçı analiz et';
-              button.style.cssText = 'position:fixed;z-index:2147483647;right:14px;bottom:22px;padding:14px 18px;border:1px solid #69e0ca;border-radius:999px;background:#092b34;color:#fff;font-size:14px;font-weight:800;box-shadow:0 6px 24px rgba(0,0,0,.45);cursor:pointer;';
-              button.addEventListener('click', function() {
-                button.disabled = true; button.textContent = 'Veriler okunuyor…';
-                var payload = {
-                  source: $source, title: document.title || '', url: location.href,
-                  captured_at: new Date().toISOString(),
-                  headings: Array.from(document.querySelectorAll('h1,h2,[role="heading"]')).map(function(n){return (n.innerText||'').trim();}).filter(Boolean).slice(0,40),
-                  json_ld: Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(function(n){return n.textContent||'';}).slice(0,12),
-                  text: (document.body.innerText || '').slice(0,60000)
-                };
+            (function() {
+              var payload = {
+                source: ${org.json.JSONObject.quote(sourceName)},
+                title: document.title || '',
+                url: location.href,
+                captured_at: new Date().toISOString(),
+                headings: Array.from(document.querySelectorAll('h1,h2,[role="heading"]'))
+                  .map(function(n){ return (n.innerText || n.textContent || '').trim(); })
+                  .filter(Boolean).slice(0, 40),
+                json_ld: Array.from(document.querySelectorAll('script[type="application/ld+json"]'))
+                  .map(function(n){ return n.textContent || ''; }).slice(0, 12),
+                text: ((document.body && (document.body.innerText || document.body.textContent)) || '')
+                  .slice(0, 60000)
+              };
+              if (window.SkorzePageBridge && window.SkorzePageBridge.sendPage) {
                 window.SkorzePageBridge.sendPage(JSON.stringify(payload));
-              });
-              document.body.appendChild(button);
-            }
-            install();
-            if (!window.__skorzePageObserver) {
-              window.__skorzePageObserver = new MutationObserver(function(){ if(!document.getElementById('skorze-page-analyze')) install(); });
-              window.__skorzePageObserver.observe(document.documentElement,{childList:true,subtree:true});
-            }
-          })();
+                return 'sent';
+              }
+              return 'bridge_missing';
+            })();
         """.trimIndent()
-        webView.evaluateJavascript(script, null)
+        webView.evaluateJavascript(script) { result ->
+            if (result?.contains("bridge_missing") == true) {
+                analyzeButton.isEnabled = true
+                analyzeButton.text = "⚡ Bu maçı analiz et"
+                Toast.makeText(this, "Sayfa henüz hazır değil. Birkaç saniye sonra tekrar dene.", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     inner class PageBridge {
@@ -118,14 +170,26 @@ class MatchSourceActivity : Activity() {
                     Toast.makeText(this@MatchSourceActivity, "Maç sayfası SKORZE AI'ye aktarılıyor.", Toast.LENGTH_SHORT).show()
                     finish()
                 } catch (error: Exception) {
+                    analyzeButton.isEnabled = true
+                    analyzeButton.text = "⚡ Bu maçı analiz et"
                     Toast.makeText(this@MatchSourceActivity, "Aktarım başarısız: " + (error.message ?: "Hata"), Toast.LENGTH_LONG).show()
                 }
             }
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) { webView.saveState(outState); super.onSaveInstanceState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) {
+        webView.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
     @Deprecated("Deprecated in Android 13; retained for back navigation compatibility")
-    override fun onBackPressed() { if (webView.canGoBack()) webView.goBack() else finish() }
-    override fun onDestroy() { webView.destroy(); super.onDestroy() }
+    override fun onBackPressed() {
+        if (webView.canGoBack()) webView.goBack() else finish()
+    }
+
+    override fun onDestroy() {
+        webView.destroy()
+        super.onDestroy()
+    }
 }
