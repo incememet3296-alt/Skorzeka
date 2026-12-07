@@ -93,12 +93,12 @@ function parseSourcePage(raw) {
 
 function readPageStats(text) {
   const definitions = [
-    ["Topa sahip olma", /(?:topa sahip olma|possession)[^\\d]{0,50}(\\d{1,3})\\s*%?[^\\d]{0,30}(\\d{1,3})\\s*%?/i],
-    ["Şut", /(?:toplam şut|shots|total shots)[^\\d]{0,50}(\\d{1,2})[^\\d]{0,30}(\\d{1,2})/i],
-    ["İsabetli şut", /(?:isabetli şut|shots on target)[^\\d]{0,50}(\\d{1,2})[^\\d]{0,30}(\\d{1,2})/i],
-    ["Korner", /(?:korner|corners)[^\\d]{0,50}(\\d{1,2})[^\\d]{0,30}(\\d{1,2})/i],
-    ["Faul", /(?:faul|fouls)[^\\d]{0,50}(\\d{1,2})[^\\d]{0,30}(\\d{1,2})/i],
-    ["Beklenen gol (xG)", /(?:beklenen gol|expected goals|xg)[^\\d]{0,50}(\\d+(?:[.,]\\d+)?)[^\\d]{0,30}(\\d+(?:[.,]\\d+)?)/i]
+    ["Topa sahip olma", /(?:topa sahip olma|possession)[^\d]{0,50}(\d{1,3})\s*%?[^\d]{0,30}(\d{1,3})\s*%?/i],
+    ["Şut", /(?:toplam şut|shots|total shots)[^\d]{0,50}(\d{1,2})[^\d]{0,30}(\d{1,2})/i],
+    ["İsabetli şut", /(?:isabetli şut|shots on target)[^\d]{0,50}(\d{1,2})[^\d]{0,30}(\d{1,2})/i],
+    ["Korner", /(?:korner|corners)[^\d]{0,50}(\d{1,2})[^\d]{0,30}(\d{1,2})/i],
+    ["Faul", /(?:faul|fouls)[^\d]{0,50}(\d{1,2})[^\d]{0,30}(\d{1,2})/i],
+    ["Beklenen gol (xG)", /(?:beklenen gol|expected goals|xg)[^\d]{0,50}(\d+(?:[.,]\d+)?)[^\d]{0,30}(\d+(?:[.,]\d+)?)/i]
   ];
   return definitions.map(([label, pattern]) => {
     const match = String(text || "").match(pattern);
@@ -109,7 +109,7 @@ function readPageStats(text) {
 function pageMatchTitle(page) {
   const candidates = [page?.title, ...(page?.headings || [])].filter(Boolean);
   for (const value of candidates) {
-    const match = String(value).match(/^(.{2,65}?)\\s+(?:vs?\\.?|versus|[-–—])\\s+(.{2,65}?)(?:\\s*[|·].*)?$/i);
+    const match = String(value).match(/^(.{2,65}?)\s+(?:vs?\.?|versus|[-–—])\s+(.{2,65}?)(?:\s*[|·].*)?$/i);
     if (match) return match[1].trim() + " – " + match[2].trim();
   }
   return candidates[0] || "Maç bilgisi sayfadan okunuyor";
