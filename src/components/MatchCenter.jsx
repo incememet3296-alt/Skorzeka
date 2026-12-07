@@ -72,24 +72,38 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const rows = mode === "saved" ? allRows.filter(m => favoriteList.includes(m.id)) : allRows;
     const teamIds = [...new Set(rows.flatMap(m => [m.home_team_id, m.away_team_id]).filter(Boolean))];
     const leagueIds = [...new Set(rows.map(m => m.league_id).filter(Boolean))];
-    const [teamResult, leagueResult, analysisResult, syncResult] = await Promise.all([
-      teamIds.length ? supabase.from("teams").select("id,name,logo_url").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
-      leagueIds.length ? supabase.from("leagues").select("id,name,country").in("id", leagueIds) : Promise.resolve({ data: [], error: null }),
-      rows.length ? supabase.from("analysis_runs").select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at").in("model_name", ["SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic", "SKORZE AI Current-Season Adaptive Dixon-Coles v5", "SKORZE AI Time-Weighted Dixon-Coles v4", "SKORZE AI Season Poisson-DC v3 (adaptive)", "SKORZE AI Season Poisson-DC v2 (70/30)", "Skorzeka Poisson-DC-Elo v1"]).in("match_id", rows.map(m => m.id)).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+    // Keep PostgREST URLs below proxy limits: large .in() lists can silently fail
+    // for a full week's fixtures. Fetch each relation in small, independent batches.
+    const chunks = (items, size = 80) => {
+      const out = [];
+      for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+      return out;
+    };
+    const modelNames = ["SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic", "SKORZE AI Current-Season Adaptive Dixon-Coles v5", "SKORZE AI Time-Weighted Dixon-Coles v4", "SKORZE AI Season Poisson-DC v3 (adaptive)", "SKORZE AI Season Poisson-DC v2 (70/30)", "Skorzeka Poisson-DC-Elo v1"];
+    const [teamPages, leaguePages, analysisPages, syncResult] = await Promise.all([
+      Promise.all(chunks(teamIds).map(ids => supabase.from("teams").select("id,name,logo_url").in("id", ids))),
+      Promise.all(chunks(leagueIds).map(ids => supabase.from("leagues").select("id,name,country").in("id", ids))),
+      Promise.all(chunks(rows.map(m => m.id)).map(ids => supabase.from("analysis_runs").select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at").in("model_name", modelNames).in("match_id", ids).order("created_at", { ascending: false }))),
       isAdmin ? supabase.from("data_sync_runs").select("source,status,started_at,finished_at,events_seen,events_inserted,events_updated,error_message").neq("source", "openfoot_live").order("started_at", { ascending: false }).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null })
     ]);
-    if (teamResult.error) throw teamResult.error;
-    if (leagueResult.error) throw leagueResult.error;
-    if (analysisResult.error) throw analysisResult.error;
+    const teamError = teamPages.find(page => page.error)?.error;
+    const leagueError = leaguePages.find(page => page.error)?.error;
+    const analysisError = analysisPages.find(page => page.error)?.error;
+    if (teamError) throw teamError;
+    if (leagueError) throw leagueError;
+    if (analysisError) throw analysisError;
     if (syncResult.error) throw syncResult.error;
-    const analysisIds = [...new Set((analysisResult.data || []).map(run => run.id))];
-    const predictionResult = analysisIds.length
-      ? await supabase.from("predictions").select("analysis_run_id,market,selection,result").in("analysis_run_id", analysisIds)
-      : { data: [], error: null };
-    if (predictionResult.error) throw predictionResult.error;
+    const teamRows = teamPages.flatMap(page => page.data || []);
+    const leagueRows = leaguePages.flatMap(page => page.data || []);
+    const analysisRows = analysisPages.flatMap(page => page.data || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const analysisIds = [...new Set(analysisRows.map(run => run.id))];
+    const predictionPages = await Promise.all(chunks(analysisIds).map(ids => supabase.from("predictions").select("analysis_run_id,market,selection,result").in("analysis_run_id", ids)));
+    const predictionError = predictionPages.find(page => page.error)?.error;
+    if (predictionError) throw predictionError;
+    const predictionRows = predictionPages.flatMap(page => page.data || []);
     setLastSync(syncResult.data || null);
-    const teams = new Map((teamResult.data || []).map(t => [t.id, t]));
-    const leagues = new Map((leagueResult.data || []).map(l => [l.id, l]));
+    const teams = new Map(teamRows.map(t => [t.id, t]));
+    const leagues = new Map(leagueRows.map(l => [l.id, l]));
     const settledByAnalysis = {};
     for (const prediction of predictionResult.data || []) {
       if (!settledByAnalysis[prediction.analysis_run_id]) settledByAnalysis[prediction.analysis_run_id] = {};
