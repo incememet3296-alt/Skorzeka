@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { AlertTriangle, ArrowUpRight, BrainCircuit, CalendarClock, CheckCircle2, Database, Search, ShieldCheck } from "lucide-react";
 
@@ -8,12 +8,23 @@ const localDateTime = () => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 
-export default function ExternalMatchAnalyzer() {
-  const [home, setHome] = useState("");
-  const [away, setAway] = useState("");
-  const [competition, setCompetition] = useState("");
-  const [country, setCountry] = useState("");
-  const [kickoff, setKickoff] = useState(localDateTime);
+export default function ExternalMatchAnalyzer({ initialMatch = null }) {
+  const [home, setHome] = useState(initialMatch?.home_team || "");
+  const [away, setAway] = useState(initialMatch?.away_team || "");
+  const [competition, setCompetition] = useState(initialMatch?.competition || "");
+  const [country, setCountry] = useState(initialMatch?.country || "");
+  const [kickoff, setKickoff] = useState(() => initialMatch?.kickoff_at ? new Date(new Date(initialMatch.kickoff_at).getTime() - new Date(initialMatch.kickoff_at).getTimezoneOffset() * 60000).toISOString().slice(0,16) : localDateTime());
+  useEffect(() => {
+    if (!initialMatch) return;
+    setHome(initialMatch.home_team || "");
+    setAway(initialMatch.away_team || "");
+    setCompetition(initialMatch.competition || "");
+    setCountry(initialMatch.country || "");
+    if (initialMatch.kickoff_at) {
+      const d = new Date(initialMatch.kickoff_at);
+      setKickoff(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,16));
+    }
+  }, [initialMatch]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
