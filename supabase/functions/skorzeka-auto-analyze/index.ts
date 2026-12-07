@@ -46,7 +46,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const missing = (fixtures || []).filter((m: any) => !analyzed.has(m.id));
-    const batch = missing.slice(0, 20);
+    const batch = missing.slice(0, 100);
     let created = 0;
     const failures: Array<{ match_id: string; error: string }> = [];
     for (const match of batch) {
