@@ -1,61 +1,45 @@
 import { useState } from "react";
-import { ExternalLink, ClipboardPaste, ShieldCheck, AlertTriangle, ArrowUpRight, Globe, PanelRight, Copy } from "lucide-react";
+import { ExternalLink, ShieldCheck, ArrowUpRight, Globe, PanelRight, PencilLine } from "lucide-react";
 import ExternalMatchAnalyzer from "./ExternalMatchAnalyzer.jsx";
 
 const NESINE_URL = "https://www.nesine.com/";
 
-function parseNesineMatch(raw) {
-  const lines = raw.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-  const dateMatch = raw.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
-  const timeMatch = raw.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?:\s|$)/);
-  const matchIndex = lines.findIndex(line => /\s(?:vs?\.?|[-–—])\s/i.test(line));
-  const matchLine = matchIndex >= 0 ? lines[matchIndex] : raw.replace(/\r?\n/g, " ");
-  const pair = matchLine.split(/\s+(?:vs?\.?|[-–—])\s+/i).map(x => x.trim());
-  if (pair.length < 2 || pair[0].length < 2 || pair[1].length < 2) {
-    throw new Error("Maç satırı okunamadı. Nesine'de karşılaşma adlarının bulunduğu metni kopyalayıp buraya yapıştır.");
-  }
-  if (!dateMatch || !timeMatch) {
-    throw new Error("Maç tarihi ve saati kopyalanan metinde bulunamadı. Tarih ve saat bilgisini de ekleyerek kopyala.");
-  }
-  const competition = matchIndex > 0 ? lines[matchIndex - 1] : "";
-  if (!competition || /\d{1,2}[./-]\d{1,2}[./-]\d{4}/.test(competition)) {
-    throw new Error("Lig/kupa adı bulunamadı. Kopyaladığın metne lig adının bulunduğu satırı da ekle.");
-  }
-  const [, day, month, year] = dateMatch;
-  const [, hour, minute] = timeMatch;
-  const kickoff = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
-  if (Number.isNaN(kickoff.getTime())) throw new Error("Maç tarihi okunamadı.");
-  const clean = value => value.replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b/g, "").replace(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g, "").trim();
-  return {
-    home_team: clean(pair[0]).slice(0, 100),
-    away_team: clean(pair[1]).slice(0, 100),
-    competition: competition.slice(0, 100),
-    country: "Türkiye",
-    kickoff_at: kickoff.toISOString()
-  };
-}
-
 export default function BettingBrowser() {
-  const [copiedMatchText, setCopiedMatchText] = useState("");
+  const [competition, setCompetition] = useState("");
+  const [homeTeam, setHomeTeam] = useState("");
+  const [awayTeam, setAwayTeam] = useState("");
+  const [matchDate, setMatchDate] = useState(new Date().toLocaleDateString("en-CA"));
+  const [matchTime, setMatchTime] = useState("20:00");
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
 
-  const analyzeCopiedMatch = () => {
+  const analyzeMatch = (event) => {
+    event.preventDefault();
     setError("");
-    setSelected(null);
-    try {
-      setSelected(parseNesineMatch(copiedMatchText));
-    } catch (err) {
-      setError(err.message || "Nesine maç bilgisi okunamadı.");
+    if (!competition.trim() || !homeTeam.trim() || !awayTeam.trim() || !matchDate || !matchTime) {
+      setError("Lütfen lig, iki takım, tarih ve saat bilgilerini doldur.");
+      return;
     }
+    const kickoff = new Date(matchDate + "T" + matchTime + ":00");
+    if (Number.isNaN(kickoff.getTime())) {
+      setError("Maç tarihi veya saati geçersiz.");
+      return;
+    }
+    setSelected({
+      home_team: homeTeam.trim(),
+      away_team: awayTeam.trim(),
+      competition: competition.trim(),
+      country: "Türkiye",
+      kickoff_at: kickoff.toISOString()
+    });
   };
 
   return <div className="betting-browser-page">
     <div className="page-title">
       <div>
-        <div className="eyebrow">SKORZE AI / NESİNE MATCH IMPORT</div>
+        <div className="eyebrow">SKORZE AI / NESİNE MATCH ANALYSIS</div>
         <h1>Nesine'den maç <em>analizi.</em></h1>
-        <p>Nesine'de maçı bul; yan taraftaki SKORZE AI panelinden V7 analizini başlat.</p>
+        <p>Nesine'de maçı bul; bilgilerini buraya girerek V7 analizini başlat. Kopyalama zorunlu değil.</p>
       </div>
     </div>
 
@@ -73,19 +57,15 @@ export default function BettingBrowser() {
         </a>
         <div className="muted" style={{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,marginTop:16}}>
           <ShieldCheck size={16} style={{flexShrink:0}}/>
-          <span>Nesine kendi güvenlik ayarları nedeniyle uygulama içine gömülemiyor. Bu nedenle site yeni sekmede açılır; SKORZE AI analiz paneli bu ekranda açık kalır.</span>
+          <span>Nesine güvenlik ayarları nedeniyle uygulama içine gömülemiyor. Nesine ayrı sekmede açılır; analiz paneli burada kalır.</span>
         </div>
         <div style={{marginTop:22}}>
-          <b>Maçı nasıl aktaracaksın?</b>
+          <b>Maçı aktarma</b>
           <ol className="muted" style={{paddingLeft:20,lineHeight:1.8,fontSize:13}}>
-            <li>Nesine'de analiz edeceğin karşılaşmayı bul.</li>
-            <li>Lig adı, iki takım, tarih ve saat bilgisini kopyala.</li>
-            <li>Sağdaki analiz paneline dönüp metni yapıştır.</li>
+            <li>Nesine'de analiz edeceğin maçı bul.</li>
+            <li>Lig ve takım adlarına, tarih ve saate bak.</li>
+            <li>Bu bilgileri sağdaki forma elle yaz. Kopyala-yapıştır gerekmez.</li>
           </ol>
-        </div>
-        <div style={{marginTop:16,padding:12,borderRadius:10,background:"rgba(148,163,184,.08)",fontSize:12}} className="muted">
-          <Copy size={14} style={{display:"inline",verticalAlign:"middle",marginRight:6}}/>
-          Not: Maç seçimini Nesine'den otomatik okuyamıyoruz. Kopyaladığın metni buraya aktarman gerekiyor.
         </div>
       </section>
 
@@ -94,23 +74,37 @@ export default function BettingBrowser() {
           <div className="feature-icon"><PanelRight size={18}/></div>
           <div>
             <b>SKORZE AI analiz penceresi</b>
-            <div className="muted" style={{margin:0}}>Seçtiğin maçın V7 analizini burada görüntüle.</div>
+            <div className="muted" style={{margin:0}}>Nesine'de gördüğün maçı buradan analiz et.</div>
           </div>
         </div>
-        {!selected && <>
-          <label className="field-label" style={{display:"block",marginTop:14}}>
-            NESİNE'DEN KOPYALANAN MAÇ BİLGİSİ
-            <textarea value={copiedMatchText} onChange={e=>setCopiedMatchText(e.target.value)} rows={5}
-              placeholder={"Örnek format:\nSüper Lig\nGalatasaray - Fenerbahçe\n07.12.2026 20:00"}
-              style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:7,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
+        {!selected && <form onSubmit={analyzeMatch}>
+          <div style={{display:"flex",gap:8,alignItems:"center",margin:"14px 0 10px"}}>
+            <PencilLine size={16}/><b>Maç bilgilerini gir</b>
+          </div>
+          <label className="field-label" style={{display:"block",marginTop:10}}>LİG / KUPA
+            <input value={competition} onChange={e=>setCompetition(e.target.value)} placeholder="Örn. Süper Lig" required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
           </label>
-          {error && <div className="auth-alert error" style={{marginTop:12}}><AlertTriangle size={16}/>{error}</div>}
-          <button type="button" className="btn-primary" onClick={analyzeCopiedMatch} disabled={!copiedMatchText.trim()} style={{marginTop:12}}>
+          <label className="field-label" style={{display:"block",marginTop:10}}>EV SAHİBİ
+            <input value={homeTeam} onChange={e=>setHomeTeam(e.target.value)} placeholder="Örn. Galatasaray" required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
+          </label>
+          <label className="field-label" style={{display:"block",marginTop:10}}>DEPLASMAN
+            <input value={awayTeam} onChange={e=>setAwayTeam(e.target.value)} placeholder="Örn. Fenerbahçe" required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
+          </label>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:10}}>
+            <label className="field-label">MAÇ TARİHİ
+              <input type="date" value={matchDate} onChange={e=>setMatchDate(e.target.value)} required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:11,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
+            </label>
+            <label className="field-label">SAAT
+              <input type="time" value={matchTime} onChange={e=>setMatchTime(e.target.value)} required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:11,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
+            </label>
+          </div>
+          {error && <div className="auth-alert error" style={{marginTop:12}}>{error}</div>}
+          <button type="submit" className="btn-primary" style={{marginTop:14}}>
             Maçı analiz et <ArrowUpRight size={15}/>
           </button>
-        </>}
+        </form>}
         {selected && <>
-          <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginBottom:14}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginBottom:14,flexWrap:"wrap"}}>
             <b>{selected.home_team} – {selected.away_team}</b>
             <button type="button" className="btn-secondary" onClick={()=>{setSelected(null);setError("");}}>Başka maç seç</button>
           </div>
