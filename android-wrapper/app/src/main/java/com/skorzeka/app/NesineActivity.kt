@@ -47,8 +47,8 @@ class NesineActivity : Activity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
-                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { progress.visibility = View.VISIBLE }
-                override fun onPageFinished(view: WebView?, url: String?) { progress.visibility = View.GONE }
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { progress.setVisibility(View.VISIBLE) }
+                override fun onPageFinished(view: WebView?, url: String?) { progress.setVisibility(View.GONE) }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
                     return uri.scheme != "https" && uri.scheme != "http"
