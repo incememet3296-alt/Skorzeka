@@ -156,7 +156,7 @@ Deno.serve(async (req: Request) => {
     const insertLeague: any = {
       name: competitionName, country: countryInput || null, season,
       is_active: false,
-      external_id: verifiedFixture?.competitionId ? String(verifiedFixture.competitionId) : null,
+      external_id: null,
       openfoot_competition_id: verifiedFixture?.competitionId ? String(verifiedFixture.competitionId) : null,
       openfoot_source_name: verifiedFixture?.provider || (verifiedFixture ? "openfoot" : "user_selected_external"),
       openfoot_source_license: verifiedFixture?.provider === "OpenLigaDB" ? "OpenLigaDB ODbL 1.0" : (verifiedFixture ? "OpenFoot provider terms" : null),
@@ -183,14 +183,14 @@ Deno.serve(async (req: Request) => {
     awayTeam = data;
   }
 
-  const windowStart = new Date(targetKickoff.getTime() - 18 * 3600000).toISOString();
-  const windowEnd = new Date(targetKickoff.getTime() + 18 * 3600000).toISOString();
+  const dayStart = new Date(Date.UTC(targetKickoff.getUTCFullYear(), targetKickoff.getUTCMonth(), targetKickoff.getUTCDate())).toISOString();
+  const dayEnd = new Date(Date.UTC(targetKickoff.getUTCFullYear(), targetKickoff.getUTCMonth(), targetKickoff.getUTCDate() + 1)).toISOString();
   const { data: existingRows, error: existingError } = await db.from("matches")
     .select("id,status,kickoff_at,home_team_id,away_team_id")
-    .eq("home_team_id", homeTeam.id).eq("away_team_id", awayTeam.id)
-    .gte("kickoff_at", windowStart).lte("kickoff_at", windowEnd).limit(5);
+    .eq("league_id", league.id).eq("home_team_id", homeTeam.id).eq("away_team_id", awayTeam.id)
+    .gte("kickoff_at", dayStart).lt("kickoff_at", dayEnd).limit(5);
   if (existingError) return json({ error: "Mevcut maç kontrol edilemedi: " + existingError.message }, 500);
-  let match = (existingRows || []).find((row: any) => Math.abs(new Date(row.kickoff_at).getTime() - targetKickoff.getTime()) <= 18 * 3600000) || null;
+  let match = (existingRows || [])[0] || null;
   if (!match) {
     const provider = verifiedFixture?.provider || (verifiedFixture ? "openfoot" : "manual_external");
     const externalId = verifiedFixture?.id ? provider + ":" + String(verifiedFixture.id) : "external-manual:" + crypto.randomUUID();
