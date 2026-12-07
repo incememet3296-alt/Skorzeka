@@ -5,6 +5,7 @@ import ModelPerformance from "./components/ModelPerformance.jsx";
 import PostMatchReview from "./components/PostMatchReview.jsx";
 import LiveCenter from "./components/LiveCenter.jsx";
 import ExternalMatchAnalyzer from "./components/ExternalMatchAnalyzer.jsx";
+import BettingBrowser from "./components/BettingBrowser.jsx";
 import {
   Activity, ArrowUpRight, BarChart3, Bell, CalendarDays, ChevronDown,
   ChevronRight, CircleHelp, Clock3, Database, Filter, Gauge, Goal,
@@ -19,7 +20,8 @@ const nav = [
     { id: "overview", label: "Genel Bakış", icon: Home },
     { id: "matches", label: "Maç Merkezi", icon: CalendarDays },
     { id: "prematch", label: "Maç Analizi", icon: ScanSearch },
-    { id: "external", label: "Dışarıdan Maç Analizi", icon: Globe },
+    { id: "browser", label: "İddaa Tarayıcısı", icon: Globe },
+    { id: "external", label: "Dışarıdan Maç Analizi", icon: ScanSearch },
     { id: "live", label: "Canlı Takip", icon: Radio },
     { id: "postmatch", label: "Maç Sonrası", icon: ClipboardCheck }
   ]},
@@ -324,7 +326,7 @@ function App() {
       <header className="topbar"><div className="top-left"><button className="menu-toggle" onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="crumb"><span>SKORZE AI</span><ChevronRight size={14}/><b>{current}</b></div></div><div className="top-right"><div className="connection"><i/> BETA · Veri bağlantısı</div><button className="top-icon" aria-label="Bildirimler"><Bell size={18}/><i/></button><div className="top-profile" title={session.user.email}>SZ</div><button className="auth-logout" onClick={() => supabase.auth.signOut()}>Çıkış yap</button></div></header>
       <div className="content">
         {active === "overview" && <>
-          <div className="hero"><div><div className="hero-kicker"><span className="pulse"/> FUTBOL ANALİZ PLATFORMU <span className="hero-version">UYGULAMA / 1.0.13 · MODEL V7</span></div><h1>Futbolu verilerle<br/><em>analiz et.</em></h1><p>Her maçın istatistiklerini, olasılıklarını ve performansını tek merkezden incele.</p><div className="hero-actions"><button className="btn-primary" onClick={() => go("prematch")}><ScanSearch size={16}/> Yeni maç analizi <ArrowUpRight size={15}/></button><button className="btn-secondary" onClick={() => go("insights")}>Analiz metodolojisi <ChevronRight size={15}/></button></div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orb-core"><Activity size={43}/></div><span className="orbit-node node-a"><Target size={16}/></span><span className="orbit-node node-b"><BarChart3 size={16}/></span><span className="orbit-node node-c"><Zap size={16}/></span><div className="art-caption"><span>ANALYTICS ENGINE</span><b>PRE-MATCH INTELLIGENCE</b></div></div></div>
+          <div className="hero"><div><div className="hero-kicker"><span className="pulse"/> FUTBOL ANALİZ PLATFORMU <span className="hero-version">UYGULAMA / 1.0.14 · MODEL V7</span></div><h1>Futbolu verilerle<br/><em>analiz et.</em></h1><p>Her maçın istatistiklerini, olasılıklarını ve performansını tek merkezden incele.</p><div className="hero-actions"><button className="btn-primary" onClick={() => go("prematch")}><ScanSearch size={16}/> Yeni maç analizi <ArrowUpRight size={15}/></button><button className="btn-secondary" onClick={() => go("insights")}>Analiz metodolojisi <ChevronRight size={15}/></button></div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orb-core"><Activity size={43}/></div><span className="orbit-node node-a"><Target size={16}/></span><span className="orbit-node node-b"><BarChart3 size={16}/></span><span className="orbit-node node-c"><Zap size={16}/></span><div className="art-caption"><span>ANALYTICS ENGINE</span><b>PRE-MATCH INTELLIGENCE</b></div></div></div>
           <div className="metrics"><Metric label="Aktif analiz modeli" value="V7" note="Sezon formu · Dixon–Coles · oyuncu bağlamı" icon={Activity}/><Metric label="Analiz aşaması" value="03" note="Maç öncesi · Canlı takip · Maç sonrası" icon={BrainCircuit} tone="violet"/><Metric label="Veri kapsamı" value="Çoklu lig" note="Kaynak ve lig bazında değişen kapsam" icon={Database} tone="blue"/><Metric label="Tahmin doğrulama" value="Otomatik" note="Gerçek skorlarla doğru / yanlış kontrolü" icon={ShieldCheck} tone="amber"/></div>
           <Section eyebrow="ANALİZ AKIŞI" title="Bir maç. Üç farklı bakış." action={<button className="text-action" onClick={() => go("insights")}>Metodolojiyi incele <ArrowUpRight size={14}/></button>}/>
           <div className="phase-grid">{phases.map(p => <button className="phase-card" key={p.id} onClick={() => go(p.id)}><div className={`phase-icon ${p.color}`}><p.icon size={20}/></div><div className="phase-copy"><span>{p.n} / ANALİZ MODÜLÜ</span><b>{p.title}</b><small>{p.desc}</small></div><ArrowUpRight size={16}/></button>)}</div>
@@ -332,6 +334,7 @@ function App() {
         </>}
         {active === "admin" && isAdmin && <AdminDashboard data={adminData} loading={adminLoading} error={adminError} onRefresh={() => setAdminRefresh(value => value + 1)}/>}
         {(active === "matches" || active === "prematch" || active === "saved") && <MatchCenter isAdmin={isAdmin} mode={active} />}
+        {active === "browser" && <BettingBrowser />}
         {active === "external" && <ExternalMatchAnalyzer />}
         {active === "live" && <LiveCenter />}
         {active === "postmatch" && <PostMatchReview />}
