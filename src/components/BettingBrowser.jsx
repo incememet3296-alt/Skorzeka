@@ -14,6 +14,7 @@ export default function BettingBrowser() {
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
   const [linkNotice, setLinkNotice] = useState("");
+  const [showNesineInside, setShowNesineInside] = useState(false);
 
   const pasteMatchLink = async () => {
     setError("");
