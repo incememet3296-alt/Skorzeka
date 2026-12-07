@@ -1,154 +1,108 @@
-import { useState } from "react";
-import { ExternalLink, ShieldCheck, ArrowUpRight, Globe, PanelRight, PencilLine, ClipboardPaste, Link2 } from "lucide-react";
-import ExternalMatchAnalyzer from "./ExternalMatchAnalyzer.jsx";
+import { useEffect, useState } from "react";
+import { ExternalLink, ClipboardPaste, Share2, ShieldCheck, Link2, FileText, AlertTriangle } from "lucide-react";
 
 const NESINE_URL = "https://www.nesine.com/";
-const NESINE_CHROME_URL = "intent://www.nesine.com/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fwww.nesine.com%2F;end";
 
 export default function BettingBrowser() {
-  const [competition, setCompetition] = useState("");
-  const [homeTeam, setHomeTeam] = useState("");
-  const [awayTeam, setAwayTeam] = useState("");
-  const [matchDate, setMatchDate] = useState(new Date().toLocaleDateString("en-CA"));
-  const [matchTime, setMatchTime] = useState("20:00");
-  const [matchUrl, setMatchUrl] = useState("");
-  const [selected, setSelected] = useState(null);
+  const [sharedText, setSharedText] = useState(() => new URLSearchParams(window.location.search).get("shared_text") || "");
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [linkNotice, setLinkNotice] = useState("");
 
-  const pasteMatchLink = async () => {
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("shared_text")) {
+      setSharedText(params.get("shared_text") || "");
+      setNotice("Nesine'den paylaşılan içerik SKORZE AI'ye ulaştı.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  const pasteSharedContent = async () => {
     setError("");
-    setLinkNotice("");
+    setNotice("");
     try {
-      if (!navigator.clipboard?.readText) throw new Error("Panoya erişim desteklenmiyor. Bağlantıyı kopyalayıp aşağıdaki alana uzun basarak yapıştır.");
+      if (!navigator.clipboard?.readText) throw new Error("Panoya erişim desteklenmiyor. Nesine'de kuponu paylaş menüsünden SKORZE AI'yi seç.");
       const value = await navigator.clipboard.readText();
-      if (!value.trim()) throw new Error("Panoda bağlantı bulunamadı. Önce Nesine'de maç bağlantısını kopyala.");
-      setMatchUrl(value.trim());
-      setLinkNotice("Bağlantı alındı. Şimdi maç bilgilerini kontrol edip doldur.");
-      try {
-        const url = new URL(value.trim());
-        const params = url.searchParams;
-        const home = params.get("home") || params.get("homeTeam") || params.get("evSahibi");
-        const away = params.get("away") || params.get("awayTeam") || params.get("deplasman");
-        const league = params.get("competition") || params.get("league") || params.get("lig");
-        if (home && away) setHomeTeam(home);
-        if (away) setAwayTeam(away);
-        if (league) setCompetition(league);
-      } catch {}
+      if (!value.trim()) throw new Error("Panoda paylaşılabilir kupon metni veya bağlantısı bulunamadı.");
+      setSharedText(value.trim());
+      setNotice("Panodaki içerik alındı. İçeriği aşağıda kontrol edebilirsin.");
     } catch (err) {
-      setError(err?.message || "Bağlantı panodan alınamadı.");
+      setError(err?.message || "Paylaşılan içerik alınamadı.");
     }
   };
 
-  const analyzeMatch = (event) => {
-    event.preventDefault();
-    setError("");
-    if (!competition.trim() || !homeTeam.trim() || !awayTeam.trim() || !matchDate || !matchTime) {
-      setError("Lütfen lig, iki takım, tarih ve saat bilgilerini doldur.");
-      return;
-    }
-    const kickoff = new Date(matchDate + "T" + matchTime + ":00");
-    if (Number.isNaN(kickoff.getTime())) {
-      setError("Maç tarihi veya saati geçersiz.");
-      return;
-    }
-    setSelected({
-      home_team: homeTeam.trim(),
-      away_team: awayTeam.trim(),
-      competition: competition.trim(),
-      country: "Türkiye",
-      kickoff_at: kickoff.toISOString(),
-      source_url: matchUrl.trim() || null
-    });
-  };
+  const looksLikeUrl = /^https?:\\/\\//i.test(sharedText.trim());
 
   return <div className="betting-browser-page">
     <div className="page-title">
       <div>
-        <div className="eyebrow">SKORZE AI / NESİNE MATCH ANALYSIS</div>
-        <h1>Nesine'den maç <em>analizi.</em></h1>
-        <p>Nesine'yi Chrome'da aç, maç bağlantısını kopyala ve buraya dönerek analiz et.</p>
+        <div className="eyebrow">SKORZE AI / NESİNE COUPON IMPORT</div>
+        <h1>Nesine kupon <em>aktarımı.</em></h1>
+        <p>Nesine'de oluşturduğun kuponu Android paylaş menüsünden SKORZE AI'ye gönder. Paylaşılan içerik bu ekrana alınır.</p>
       </div>
     </div>
 
-    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,320px),1fr))",gap:16,alignItems:"start"}}>
-      <section className="surface" style={{padding:20,minWidth:0}}>
-        <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:14}}>
-          <div className="feature-icon"><Globe size={19}/></div>
-          <div style={{flex:1,minWidth:0}}>
-            <b>Nesine maç ekranı</b>
-            <div className="muted" style={{margin:0}}>Nesine'yi uygulama dışındaki Chrome tarayıcısında aç.</div>
-          </div>
+    <section className="surface" style={{padding:22, maxWidth:820}}>
+      <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:16}}>
+        <div className="feature-icon"><Share2 size={20}/></div>
+        <div>
+          <b>Kuponu SKORZE AI'ye gönder</b>
+          <div className="muted" style={{fontSize:13,marginTop:3}}>Nesine hesabın ve kupon işlemlerin Nesine tarafında kalır.</div>
         </div>
-        <a className="btn-primary" href={NESINE_CHROME_URL} target="_blank" rel="noopener noreferrer" style={{display:"inline-flex",alignItems:"center",gap:8,textDecoration:"none"}}>
-          Chrome tarayıcısında Nesine'yi aç <ExternalLink size={15}/>
-        </a>
-        <a href={NESINE_URL} target="_blank" rel="noopener noreferrer" style={{display:"inline-block",marginTop:10,fontSize:12}}>
-          Normal tarayıcı bağlantısını aç
-        </a>
-        <div className="muted" style={{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,marginTop:16}}>
-          <ShieldCheck size={16} style={{flexShrink:0}}/>
-          <span>Nesine, SKORZE AI içindeki gömülü ekranda açılmayacak. Chrome tarayıcısında açılır; böylece maç bağlantısını normal şekilde kopyalayabilirsin.</span>
-        </div>
-        <div style={{marginTop:22}}>
-          <b>Maçı aktarma</b>
-          <ol className="muted" style={{paddingLeft:20,lineHeight:1.8,fontSize:13}}>
-            <li>Chrome'da açılan Nesine sitesinde istediğin maçı bul ve maç bağlantısını kopyala.</li>
-            <li>SKORZE AI'ye dönüp “Panodan bağlantıyı al” düğmesine bas.</li>
-            <li>Bağlantı takım bilgisi taşımıyorsa sağdaki alanları tamamla.</li>
-          </ol>
-        </div>
-      </section>
+      </div>
 
-      <section className="surface" style={{padding:20,minWidth:0,minHeight:340}}>
-        <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:12}}>
-          <div className="feature-icon"><PanelRight size={18}/></div>
-          <div>
-            <b>SKORZE AI analiz penceresi</b>
-            <div className="muted" style={{margin:0}}>Nesine maç bağlantısını buraya aktar.</div>
-          </div>
+      <a href={NESINE_URL} target="_blank" rel="noopener noreferrer" className="btn-primary" style={{display:"inline-flex",alignItems:"center",gap:8,textDecoration:"none"}}>
+        Nesine'yi aç <ExternalLink size={16}/>
+      </a>
+
+      <ol className="muted" style={{paddingLeft:20,lineHeight:1.9,fontSize:13,marginTop:18}}>
+        <li>Nesine'de kuponunu aç.</li>
+        <li>Kupon ekranındaki paylaşma seçeneğini kullan. Android paylaş menüsünde SKORZE AI görünürse onu seç.</li>
+        <li>SKORZE AI açıldığında paylaşılan metin veya bağlantı aşağıdaki alana gelir.</li>
+      </ol>
+
+      <div style={{display:"flex",gap:9,alignItems:"center",marginTop:20,marginBottom:10}}>
+        <FileText size={17}/><b>Alınan kupon içeriği</b>
+      </div>
+      <textarea
+        value={sharedText}
+        onChange={e=>{setSharedText(e.target.value);setNotice("");}}
+        rows={7}
+        placeholder="Nesine'den SKORZE AI'ye paylaştığın kupon metni veya bağlantısı burada görünecek."
+        style={{width:"100%",boxSizing:"border-box",resize:"vertical",padding:13,borderRadius:10,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb",font:"inherit"}}
+      />
+      <div style={{display:"flex",gap:10,flexWrap:"wrap",marginTop:12}}>
+        <button type="button" className="btn-secondary" onClick={pasteSharedContent} style={{display:"inline-flex",alignItems:"center",gap:7}}>
+          <ClipboardPaste size={16}/> Panodan al
+        </button>
+        <button type="button" className="btn-secondary" onClick={()=>{setSharedText("");setNotice("");setError("");}}>
+          İçeriği temizle
+        </button>
+      </div>
+
+      {notice && <div className="auth-alert success" style={{marginTop:14}}>{notice}</div>}
+      {error && <div className="auth-alert error" style={{marginTop:14}}><AlertTriangle size={16}/>{error}</div>}
+
+      {sharedText.trim() && <div style={{marginTop:18,padding:14,border:"1px solid var(--border, #293344)",borderRadius:12}}>
+        <div style={{display:"flex",gap:8,alignItems:"center",fontWeight:700}}>
+          {looksLikeUrl ? <Link2 size={16}/> : <FileText size={16}/>}
+          {looksLikeUrl ? "Bağlantı alındı" : "Paylaşılan metin alındı"}
         </div>
-        {!selected && <form onSubmit={analyzeMatch}>
-          <label className="field-label" style={{display:"block",marginTop:14}}>NESİNE MAÇ BAĞLANTISI
-            <div style={{display:"flex",gap:8,marginTop:6}}>
-              <input value={matchUrl} onChange={e=>setMatchUrl(e.target.value)} placeholder="Kopyaladığın maç bağlantısını yapıştır" style={{flex:1,minWidth:0,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
-              <button type="button" className="btn-secondary" onClick={pasteMatchLink} title="Panodan bağlantıyı al" aria-label="Panodan bağlantıyı al" style={{display:"inline-flex",alignItems:"center",gap:6,whiteSpace:"nowrap"}}><ClipboardPaste size={17}/> Al</button>
-            </div>
-          </label>
-          {linkNotice && <div className="muted" style={{fontSize:12,marginTop:8}}><Link2 size={14} style={{display:"inline",verticalAlign:"middle",marginRight:5}}/>{linkNotice}</div>}
-          <div style={{display:"flex",gap:8,alignItems:"center",margin:"18px 0 10px"}}>
-            <PencilLine size={16}/><b>Maç bilgileri</b>
-          </div>
-          <label className="field-label" style={{display:"block",marginTop:10}}>LİG / KUPA
-            <input value={competition} onChange={e=>setCompetition(e.target.value)} placeholder="Örn. Süper Lig" required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
-          </label>
-          <label className="field-label" style={{display:"block",marginTop:10}}>EV SAHİBİ
-            <input value={homeTeam} onChange={e=>setHomeTeam(e.target.value)} placeholder="Örn. Galatasaray" required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
-          </label>
-          <label className="field-label" style={{display:"block",marginTop:10}}>DEPLASMAN
-            <input value={awayTeam} onChange={e=>setAwayTeam(e.target.value)} placeholder="Örn. Fenerbahçe" required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
-          </label>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:10}}>
-            <label className="field-label">MAÇ TARİHİ
-              <input type="date" value={matchDate} onChange={e=>setMatchDate(e.target.value)} required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:11,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
-            </label>
-            <label className="field-label">SAAT
-              <input type="time" value={matchTime} onChange={e=>setMatchTime(e.target.value)} required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:11,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
-            </label>
-          </div>
-          {error && <div className="auth-alert error" style={{marginTop:12}}>{error}</div>}
-          <button type="submit" className="btn-primary" style={{marginTop:14}}>
-            Maçı analiz et <ArrowUpRight size={15}/>
-          </button>
-        </form>}
-        {selected && <>
-          <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginBottom:14,flexWrap:"wrap"}}>
-            <b>{selected.home_team} – {selected.away_team}</b>
-            <button type="button" className="btn-secondary" onClick={()=>{setSelected(null);setError("");}}>Başka maç seç</button>
-          </div>
-          <ExternalMatchAnalyzer key={selected.home_team + selected.away_team + selected.kickoff_at} initialMatch={selected}/>
-        </>}
-      </section>
-    </div>
+        <p className="muted" style={{fontSize:13,marginBottom:0}}>
+          {looksLikeUrl
+            ? "Bağlantı SKORZE AI'ye ulaştı. Ancak Nesine kupon bağlantısının maç listesini dışarıya açtığı doğrulanmadı."
+            : "Metin SKORZE AI'ye ulaştı. Kupondaki maçları otomatik tanıma ve her maçı V7 motorunda analiz etme adımı henüz etkin değil."}
+        </p>
+      </div>}
+
+      <div className="muted" style={{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,marginTop:18}}>
+        <ShieldCheck size={16} style={{flexShrink:0}}/>
+        <span>SKORZE AI Nesine hesabına giriş yapmaz, kuponu değiştirmez ve bahis yapmaz. Yalnızca senin paylaştığın herkese açık metin veya bağlantıyı alır.</span>
+      </div>
+      <div className="muted" style={{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,marginTop:10}}>
+        <AlertTriangle size={16} style={{flexShrink:0}}/>
+        <span>Not: Bu mevcut PWA sürümünde Nesine sayfası uygulamanın içine gömülü değildir. Paylaşım alma altyapısı eklendi; kupon içeriğini maçlara ayırıp otomatik analiz etme ve yerel Android WebView adımı henüz tamamlanmadı.</span>
+      </div>
+    </section>
   </div>;
 }
