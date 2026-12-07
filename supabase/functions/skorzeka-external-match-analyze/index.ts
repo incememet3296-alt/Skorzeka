@@ -31,8 +31,8 @@ function parseCsv(text: string): Record<string, string>[] {
       else quoted = !quoted;
     } else if (ch === "," && !quoted) {
       row.push(field); field = "";
-    } else if ((ch === "\\n" || ch === "\\r") && !quoted) {
-      if (ch === "\\r" && text[i + 1] === "\\n") i++;
+    } else if ((ch === "\n" || ch === "\r") && !quoted) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
       row.push(field); field = "";
       if (row.some(value => value.trim())) rows.push(row);
       row = [];
