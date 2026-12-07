@@ -22,7 +22,8 @@ function extractMatches(text) {
   let currentCompetition = "";
   let currentDate = "";
   let currentTime = "";
-  for (const line of lines) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex];
     const date = line.match(datePattern);
     const time = line.match(timePattern);
     if (date) currentDate = date[0];
@@ -36,7 +37,18 @@ function extractMatches(text) {
     const key = norm(home) + "|" + norm(away);
     if (seen.has(key)) continue;
     seen.add(key);
-    found.push({ id: key, home, away, competition: currentCompetition, date: currentDate, time: currentTime, selection: "", status: "waiting", result: null, error: "" });
+    const nearbyText = norm(lines.slice(lineIndex, Math.min(lines.length, lineIndex + 6)).join(" "));
+    let selection = "";
+    if (/mac sonucu 1(?:\s|$)/.test(nearbyText)) selection = "home_win";
+    else if (/mac sonucu x(?:\s|$)/.test(nearbyText)) selection = "draw";
+    else if (/mac sonucu 2(?:\s|$)/.test(nearbyText)) selection = "away_win";
+    else if (/(2 5 gol ust|2 5 ust|toplam gol ust)/.test(nearbyText)) selection = "over_2_5";
+    else if (/(2 5 gol alt|2 5 alt|toplam gol alt)/.test(nearbyText)) selection = "under_2_5";
+    else if (/karsilikli gol var|kg var/.test(nearbyText)) selection = "btts_yes";
+    else if (/karsilikli gol yok|kg yok/.test(nearbyText)) selection = "btts_no";
+    else if (/ilk yari.*gol/.test(nearbyText)) selection = "first_half_goal";
+    else if (/ilk yari.*golsuz|ilk yari gol yok/.test(nearbyText)) selection = "first_half_no_goal";
+    found.push({ id: key, home, away, competition: currentCompetition, date: currentDate, time: currentTime, selection, status: "waiting", result: null, error: "" });
   }
   return found;
 }
