@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ExternalLink, ShieldCheck, ArrowUpRight, Globe, PanelRight, PencilLine } from "lucide-react";
+import { ExternalLink, ShieldCheck, ArrowUpRight, Globe, PanelRight, PencilLine, ClipboardPaste, Link2 } from "lucide-react";
 import ExternalMatchAnalyzer from "./ExternalMatchAnalyzer.jsx";
 
 const NESINE_URL = "https://www.nesine.com/";
@@ -10,8 +10,34 @@ export default function BettingBrowser() {
   const [awayTeam, setAwayTeam] = useState("");
   const [matchDate, setMatchDate] = useState(new Date().toLocaleDateString("en-CA"));
   const [matchTime, setMatchTime] = useState("20:00");
+  const [matchUrl, setMatchUrl] = useState("");
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
+  const [linkNotice, setLinkNotice] = useState("");
+
+  const pasteMatchLink = async () => {
+    setError("");
+    setLinkNotice("");
+    try {
+      if (!navigator.clipboard?.readText) throw new Error("Panoya erişim desteklenmiyor. Bağlantıyı kopyalayıp aşağıdaki alana uzun basarak yapıştır.");
+      const value = await navigator.clipboard.readText();
+      if (!value.trim()) throw new Error("Panoda bağlantı bulunamadı. Önce Nesine'de maç bağlantısını kopyala.");
+      setMatchUrl(value.trim());
+      setLinkNotice("Bağlantı alındı. Şimdi maç bilgilerini kontrol edip doldur.");
+      try {
+        const url = new URL(value.trim());
+        const params = url.searchParams;
+        const home = params.get("home") || params.get("homeTeam") || params.get("evSahibi");
+        const away = params.get("away") || params.get("awayTeam") || params.get("deplasman");
+        const league = params.get("competition") || params.get("league") || params.get("lig");
+        if (home && away) setHomeTeam(home);
+        if (away) setAwayTeam(away);
+        if (league) setCompetition(league);
+      } catch {}
+    } catch (err) {
+      setError(err?.message || "Bağlantı panodan alınamadı.");
+    }
+  };
 
   const analyzeMatch = (event) => {
     event.preventDefault();
@@ -30,7 +56,8 @@ export default function BettingBrowser() {
       away_team: awayTeam.trim(),
       competition: competition.trim(),
       country: "Türkiye",
-      kickoff_at: kickoff.toISOString()
+      kickoff_at: kickoff.toISOString(),
+      source_url: matchUrl.trim() || null
     });
   };
 
@@ -39,7 +66,7 @@ export default function BettingBrowser() {
       <div>
         <div className="eyebrow">SKORZE AI / NESİNE MATCH ANALYSIS</div>
         <h1>Nesine'den maç <em>analizi.</em></h1>
-        <p>Nesine'de maçı bul; bilgilerini buraya girerek V7 analizini başlat. Kopyalama zorunlu değil.</p>
+        <p>Nesine'deki maç bağlantısını panodan al veya yapıştır; maç bilgilerini tamamlayıp V7 analizini başlat.</p>
       </div>
     </div>
 
@@ -57,14 +84,14 @@ export default function BettingBrowser() {
         </a>
         <div className="muted" style={{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,marginTop:16}}>
           <ShieldCheck size={16} style={{flexShrink:0}}/>
-          <span>Nesine güvenlik ayarları nedeniyle uygulama içine gömülemiyor. Nesine ayrı sekmede açılır; analiz paneli burada kalır.</span>
+          <span>Nesine güvenlik ayarları nedeniyle sayfasına kopyalama simgesi ekleyemiyoruz. Maçın kendi paylaş/kopyala bağlantısını kullanabilirsin.</span>
         </div>
         <div style={{marginTop:22}}>
           <b>Maçı aktarma</b>
           <ol className="muted" style={{paddingLeft:20,lineHeight:1.8,fontSize:13}}>
-            <li>Nesine'de analiz edeceğin maçı bul.</li>
-            <li>Lig ve takım adlarına, tarih ve saate bak.</li>
-            <li>Bu bilgileri sağdaki forma elle yaz. Kopyala-yapıştır gerekmez.</li>
+            <li>Nesine'de maçı aç ve varsa paylaş/kopyala bağlantısını seç.</li>
+            <li>Buraya dönüp “Panodan bağlantıyı al” düğmesine bas.</li>
+            <li>Bağlantı takım bilgisi taşımıyorsa sağdaki alanları tamamla.</li>
           </ol>
         </div>
       </section>
@@ -74,12 +101,19 @@ export default function BettingBrowser() {
           <div className="feature-icon"><PanelRight size={18}/></div>
           <div>
             <b>SKORZE AI analiz penceresi</b>
-            <div className="muted" style={{margin:0}}>Nesine'de gördüğün maçı buradan analiz et.</div>
+            <div className="muted" style={{margin:0}}>Nesine maç bağlantısını buraya aktar.</div>
           </div>
         </div>
         {!selected && <form onSubmit={analyzeMatch}>
-          <div style={{display:"flex",gap:8,alignItems:"center",margin:"14px 0 10px"}}>
-            <PencilLine size={16}/><b>Maç bilgilerini gir</b>
+          <label className="field-label" style={{display:"block",marginTop:14}}>NESİNE MAÇ BAĞLANTISI
+            <div style={{display:"flex",gap:8,marginTop:6}}>
+              <input value={matchUrl} onChange={e=>setMatchUrl(e.target.value)} placeholder="Kopyaladığın maç bağlantısını yapıştır" style={{flex:1,minWidth:0,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
+              <button type="button" className="btn-secondary" onClick={pasteMatchLink} title="Panodan bağlantıyı al" aria-label="Panodan bağlantıyı al" style={{display:"inline-flex",alignItems:"center",gap:6,whiteSpace:"nowrap"}}><ClipboardPaste size={17}/> Al</button>
+            </div>
+          </label>
+          {linkNotice && <div className="muted" style={{fontSize:12,marginTop:8}}><Link2 size={14} style={{display:"inline",verticalAlign:"middle",marginRight:5}}/>{linkNotice}</div>}
+          <div style={{display:"flex",gap:8,alignItems:"center",margin:"18px 0 10px"}}>
+            <PencilLine size={16}/><b>Maç bilgileri</b>
           </div>
           <label className="field-label" style={{display:"block",marginTop:10}}>LİG / KUPA
             <input value={competition} onChange={e=>setCompetition(e.target.value)} placeholder="Örn. Süper Lig" required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:12,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
