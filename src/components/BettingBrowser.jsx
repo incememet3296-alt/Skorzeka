@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { AlertTriangle, Share2, ShieldCheck, Play, RefreshCw, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, Share2, ShieldCheck, Play, RefreshCw } from "lucide-react";
 
 const MARKET_OPTIONS = [
   ["home_win", "1 · Ev sahibi kazanır"], ["draw", "X · Beraberlik"], ["away_win", "2 · Deplasman kazanır"],
