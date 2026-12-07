@@ -48,7 +48,7 @@ function extractMatches(text) {
     const key = norm(home) + "|" + norm(away);
     if (seen.has(key)) continue;
     seen.add(key);
-    const context = lines.slice(Math.max(0, lineIndex - 3), Math.min(lines.length, lineIndex + 12)).join(" ");
+    const context = lines.slice(lineIndex, Math.min(lines.length, lineIndex + 9)).join(" ");
     found.push({
       id: key, home, away, date: currentDate, time: currentTime,
       selection: detectSelection(context), status: "waiting", result: null,
@@ -87,7 +87,6 @@ function getWeekEnd() {
 }
 
 export default function BettingBrowser() {
-  const [couponText, setCouponText] = useState("");
   const [matches, setMatches] = useState([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -98,7 +97,6 @@ export default function BettingBrowser() {
       if (!incoming || !String(incoming).trim()) return;
       const value = String(incoming).trim().slice(0, 80000);
       const parsed = extractMatches(value);
-      setCouponText(value);
       setMatches(parsed);
       setError("");
       setNotice(parsed.length
@@ -175,7 +173,7 @@ export default function BettingBrowser() {
     const fixture = item.fixture;
     const { data: cached, error: cachedError } = await supabase.from("analysis_runs")
       .select("id,match_id,model_name,analysis_type,summary,probabilities,metrics,confidence,status,created_at")
-      .eq("match_id", fixture.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      .eq("match_id", fixture.id).not("probabilities", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (cachedError) throw cachedError;
     let report = cached;
     if (!report) {
