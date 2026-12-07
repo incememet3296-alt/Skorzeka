@@ -88,6 +88,7 @@ function getWeekEnd() {
 
 export default function BettingBrowser() {
   const [matches, setMatches] = useState([]);
+  const [couponReceived, setCouponReceived] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -96,6 +97,7 @@ export default function BettingBrowser() {
     const acceptIncoming = (incoming) => {
       if (!incoming || !String(incoming).trim()) return;
       const value = String(incoming).trim().slice(0, 80000);
+      setCouponReceived(true);
       const parsed = extractMatches(value);
       setMatches(parsed);
       setError("");
@@ -241,13 +243,13 @@ export default function BettingBrowser() {
       </ol>
       {notice && <div className="auth-alert success" style={{marginTop:14}}>{notice}</div>}
       {error && <div className="auth-alert error" style={{marginTop:14}}><AlertTriangle size={16}/>{error}</div>}
+      {couponReceived && <button type="button" className="btn-primary" disabled={busy || !matches.length} onClick={analyzeAll} style={{display:"inline-flex",alignItems:"center",gap:8,marginTop:14}}><Play size={16}/>{busy ? "Maçlar analiz ediliyor..." : "Kuponu Analiz Et"}</button>}
       {!matches.length && <div style={{marginTop:16,padding:16,borderRadius:12,border:"1px dashed var(--border,#293344)"}}><div style={{display:"flex",gap:10,alignItems:"center"}}><RefreshCw size={18}/><b>Nesine kuponu bekleniyor</b></div><p className="muted" style={{fontSize:13,margin:"8px 0 0"}}>Buraya metin yazmana, takım aramana veya bahis seçmene gerek yok. Kuponu Nesine ekranından aktar.</p></div>}
     </section>
 
     {matches.length > 0 && <section className="surface" style={{padding:22,marginTop:18,maxWidth:900}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
         <div><div className="eyebrow">OTOMATİK OKUNAN KUPON</div><h2 style={{margin:"6px 0"}}>{matches.length} maç bulundu</h2><small className="muted">{completed} maçın analizi tamamlandı</small></div>
-        <button className="btn-primary" disabled={busy} onClick={analyzeAll}><Play size={16}/>{busy?"Maçlar analiz ediliyor...":"Kuponu Analiz Et"}</button>
       </div>
       <div style={{display:"grid",gap:12,marginTop:16}}>
         {matches.map((m,index) => {
