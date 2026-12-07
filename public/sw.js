@@ -1,4 +1,4 @@
-const CACHE_NAME = "skorze-ai-shell-v5";
+const CACHE_NAME = "skorze-ai-shell-v6";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/skorzeka.svg"];
 
 self.addEventListener("install", event => {
@@ -14,7 +14,20 @@ self.addEventListener("activate", event => {
 });
 
 self.addEventListener("fetch", event => {
-  if (event.request.method !== "GET" || new URL(event.request.url).origin !== self.location.origin) return;
+  const requestUrl = new URL(event.request.url);
+
+  // Android/Chrome PWA Share Target: bring shared coupon text or a match URL into SKORZE AI.
+  if (event.request.method === "GET" && requestUrl.origin === self.location.origin && requestUrl.pathname === "/share-target/") {
+    const params = requestUrl.searchParams;
+    const shared = [params.get("title"), params.get("text"), params.get("url")].filter(Boolean).join("\n").trim();
+    const destination = new URL("/", self.location.origin);
+    if (shared) destination.searchParams.set("shared_text", shared.slice(0, 12000));
+    destination.searchParams.set("open", "nesine");
+    event.respondWith(Promise.resolve(Response.redirect(destination.toString(), 303)));
+    return;
+  }
+
+  if (event.request.method !== "GET" || requestUrl.origin !== self.location.origin) return;
   if (event.request.mode === "navigate") {
     event.respondWith(fetch(event.request).catch(() => caches.match("/")));
     return;
