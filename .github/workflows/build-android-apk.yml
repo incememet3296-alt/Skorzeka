@@ -15,37 +15,35 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
-          cache: gradle
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-      - name: Build web app
-        run: npm run build
-      - name: Create Android project
-        run: npx cap add android
-      - name: Sync Android project
-        run: npx cap sync android
-      - name: Build debug APK
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # Build the checked-in native WebView wrapper. Do not generate a
+      # separate Capacitor project: that omits NesineActivity and its bridge.
+      - name: Build native Android wrapper
+        working-directory: android-wrapper
+        run: gradle --no-daemon assembleDebug
+
       - name: Verify APK
         run: |
-          test -s android/app/build/outputs/apk/debug/app-debug.apk
-          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+          APK="android-wrapper/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -l "$APK" | grep -q 'classes.dex'
+          sha256sum "$APK"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: SKORZE-AI-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
