@@ -35,6 +35,8 @@ export default function BettingBrowser() {
   });
   const [selected, setSelected] = useState(null);
   const [urlError, setUrlError] = useState("");
+  const [copiedMatchText, setCopiedMatchText] = useState("");
+  const [parseMessage, setParseMessage] = useState("");
   const siteOptions = useMemo(() => SITES, []);
 
   const navigate = (event) => {
@@ -53,6 +55,17 @@ export default function BettingBrowser() {
     setFrameUrl(value);
     setFrameError(false);
     setUrlError("");
+  };
+  const parseCopiedText = () => {
+    const cleaned = copiedMatchText.replace(/\\s+/g, " ").trim();
+    const parts = cleaned.split(/\\s+(?:vs?\\.?|[-–—])\\s+/i).map(value => value.trim()).filter(Boolean);
+    if (parts.length < 2 || parts[0].length < 2 || parts[1].length < 2) {
+      setParseMessage("Takım adları otomatik ayrılamadı. Ev sahibi ve deplasman alanlarını elle doldurabilirsin.");
+      return;
+    }
+    setHome(parts[0].slice(0,100));
+    setAway(parts[1].slice(0,100));
+    setParseMessage("Takım adları alanlara aktarıldı. Lig ve maç saatini de kontrol et.");
   };
   const prepareAnalysis = event => {
     event.preventDefault();
@@ -98,6 +111,11 @@ export default function BettingBrowser() {
 
     <section className="surface" style={{padding:20,marginBottom:16}}>
       <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:14}}><div className="feature-icon"><ClipboardPaste size={18}/></div><div><b>Seçtiğin maçı analize aktar</b><div className="muted" style={{margin:0}}>Site içinde seçtiğin maçın bilgilerini buraya gir.</div></div></div>
+      <label className="field-label" style={{display:"block",marginBottom:12}}>KOPYALADIĞIN MAÇ METNİ (İSTEĞE BAĞLI)
+        <textarea value={copiedMatchText} onChange={e=>setCopiedMatchText(e.target.value)} rows={2} placeholder="Örn. Galatasaray - Fenerbahçe" style={{display:"block",width:"100%",marginTop:7,padding:11,borderRadius:8,border:"1px solid #2a3b50",background:"#0a1421",color:"#eaf2fb"}}/>
+        <button type="button" className="btn-secondary" onClick={parseCopiedText} style={{marginTop:8}}><ClipboardPaste size={14}/> Takım adlarını metinden ayıkla</button>
+        {parseMessage && <small className="muted" style={{display:"block",marginTop:7}}>{parseMessage}</small>}
+      </label>
       <form onSubmit={prepareAnalysis} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
         <label className="field-label">EV SAHİBİ<input required minLength={2} maxLength={100} value={home} onChange={e=>setHome(e.target.value)} placeholder="Örn. Galatasaray"/></label>
         <label className="field-label">DEPLASMAN<input required minLength={2} maxLength={100} value={away} onChange={e=>setAway(e.target.value)} placeholder="Örn. Fenerbahçe"/></label>
