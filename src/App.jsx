@@ -4,7 +4,6 @@ import MatchCenter from "./components/MatchCenter.jsx";
 import ModelPerformance from "./components/ModelPerformance.jsx";
 import PostMatchReview from "./components/PostMatchReview.jsx";
 import LiveCenter from "./components/LiveCenter.jsx";
-import ExternalMatchAnalyzer from "./components/ExternalMatchAnalyzer.jsx";
 import BettingBrowser from "./components/BettingBrowser.jsx";
 import {
   Activity, ArrowUpRight, BarChart3, Bell, CalendarDays, ChevronDown,
@@ -20,8 +19,7 @@ const nav = [
     { id: "overview", label: "Genel Bakış", icon: Home },
     { id: "matches", label: "Maç Merkezi", icon: CalendarDays },
     { id: "prematch", label: "Maç Analizi", icon: ScanSearch },
-    { id: "browser", label: "İddaa Tarayıcısı", icon: Globe },
-    { id: "external", label: "Dışarıdan Maç Analizi", icon: ScanSearch },
+    { id: "external", label: "Nesine’den Maç Analizi", icon: ScanSearch },
     { id: "live", label: "Canlı Takip", icon: Radio },
     { id: "postmatch", label: "Maç Sonrası", icon: ClipboardCheck }
   ]},
