@@ -19,7 +19,7 @@ const nav = [
     { id: "overview", label: "Genel Bakış", icon: Home },
     { id: "matches", label: "Maç Merkezi", icon: CalendarDays },
     { id: "prematch", label: "Maç Analizi", icon: ScanSearch },
-    { id: "external", label: "Nesine’den Maç Analizi", icon: ScanSearch },
+    { id: "external", label: "Harici Kaynaklarda Maç Ara", icon: ScanSearch },
     { id: "live", label: "Canlı Takip", icon: Radio },
     { id: "postmatch", label: "Maç Sonrası", icon: ClipboardCheck }
   ]},
@@ -215,6 +215,16 @@ function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
   const [active, setActive] = useState("overview");
+  const [externalPage, setExternalPage] = useState(null);
+  useEffect(() => {
+    const receiveExternalPage = (event) => {
+      setExternalPage(event?.detail || null);
+      setActive("external");
+      setMobileOpen(false);
+    };
+    window.addEventListener("skorze:external-match-page", receiveExternalPage);
+    return () => window.removeEventListener("skorze:external-match-page", receiveExternalPage);
+  }, []);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("open") === "nesine" || params.has("shared_text")) setActive("external");
@@ -336,7 +346,7 @@ function App() {
         </>}
         {active === "admin" && isAdmin && <AdminDashboard data={adminData} loading={adminLoading} error={adminError} onRefresh={() => setAdminRefresh(value => value + 1)}/>}
         {(active === "matches" || active === "prematch" || active === "saved") && <MatchCenter isAdmin={isAdmin} mode={active} />}
-        {active === "external" && <BettingBrowser />}
+        {active === "external" && <BettingBrowser externalPage={externalPage} />}
         {active === "live" && <LiveCenter />}
         {active === "postmatch" && <PostMatchReview />}
         {active === "accuracy" && <ModelPerformance isAdmin={isAdmin} />}
