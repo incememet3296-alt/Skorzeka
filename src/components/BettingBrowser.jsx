@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { AlertTriangle, ExternalLink, Share2, ShieldCheck, ClipboardPaste, Play } from "lucide-react";
+import { AlertTriangle, Share2, ShieldCheck, ClipboardPaste, Play } from "lucide-react";
 
 const NESINE_URL = "https://www.nesine.com/";
 const MARKET_OPTIONS = [
@@ -137,7 +137,7 @@ export default function BettingBrowser() {
     <div className="page-title"><div><div className="eyebrow">SKORZE AI / NESİNE KUPON ANALİZİ</div><h1>Kuponunu <em>analiz et.</em></h1><p>Kuponundaki maçları V7 ile incele; kendi seçiminin olasılığını ve modelin en güçlü bulduğu alternatifleri karşılaştır.</p></div></div>
     <section className="surface" style={{padding:22,maxWidth:900}}>
       <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:14}}><div className="feature-icon"><Share2 size={20}/></div><div><b>1. Nesine kuponunu paylaş</b><div className="muted" style={{fontSize:13,marginTop:3}}>Nesine hesabın ve kupon işlemlerin Nesine'de kalır.</div></div></div>
-      <a href={NESINE_URL} target="_blank" rel="noopener noreferrer" className="btn-primary" style={{display:"inline-flex",alignItems:"center",gap:8,textDecoration:"none"}}>Nesine'yi aç <ExternalLink size={16}/></a>
+      <button type="button" className="btn-primary" onClick={() => { if (window.SkorzeAndroid?.openNesine) window.SkorzeAndroid.openNesine(); else setError("Nesine’yi uygulama içinde açmak için güncel SKORZE AI APK sürümünü yüklemen gerekiyor."); }} style={{display:"inline-flex",alignItems:"center",gap:8}}>Nesine’yi uygulama içinde aç</button>
       <ol className="muted" style={{paddingLeft:20,lineHeight:1.8,fontSize:13,marginTop:16}}>
         <li>Nesine'de kupon veya kupon paylaşım metnini aç.</li><li>Android paylaş menüsünden SKORZE AI'yi seç. Alternatif olarak kupon metnini kopyalayıp aşağıdan panodan al.</li><li>Maçlar ayıklandıktan sonra her maçta Nesine’de seçtiğin seçeneği belirt; ardından “Kuponu Analiz Et” butonuna bas.</li>
       </ol>
@@ -198,6 +198,6 @@ export default function BettingBrowser() {
       </div>
       <div className="muted" style={{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,marginTop:16}}><ShieldCheck size={16} style={{flexShrink:0}}/><span>Analiz yalnızca henüz başlamamış maçlarda çalışır. Dış kaynakta doğrulanmayan fikstürler sınırlı veri uyarısıyla işaretlenir. SKORZE AI kuponu oynamaz; seçimini ve model alternatiflerini olasılık olarak karşılaştırır. Yüksek yüzde kesin sonuç garantisi değildir.</span></div>
     </section>}
-    <div className="muted" style={{fontSize:12,marginTop:16}}>Not: Bu sürüm paylaşılan metin ve bağlantıları işler. Nesine'nin paylaşılan bağlantısı maç listesini dışarıya açmıyorsa veya yalnızca görsel gönderiliyorsa OCR/kupon görüntüsü aktarımı henüz desteklenmez. Nesine web sayfası da şu an uygulama içine gömülü değildir; bunun için yerel Android WebView paketi gerekir.</div>
+    <div className="muted" style={{fontSize:12,marginTop:16}}>Nesine, Android uygulamasının kendi WebView penceresinde açılır. Geri veya Kapat düğmesiyle SKORZE AI’ye dönersin. Nesine oturum açmayı veya kendi güvenlik kontrollerini gerektirirse bunları normal şekilde tamamlamalısın. Kuponun otomatik okunması, Nesine’nin dışarıya sunduğu içerikle sınırlıdır.</div>
   </div>;
 }
