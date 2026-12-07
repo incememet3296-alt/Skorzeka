@@ -221,6 +221,9 @@ function App() {
   const [matchDate, setMatchDate] = useState("");
   const [report, setReport] = useState(null);
   const [analysisTab, setAnalysisTab] = useState("overview");
+  const [sourceHealth, setSourceHealth] = useState(null);
+  const [sourceHealthLoading, setSourceHealthLoading] = useState(false);
+  const [sourceHealthError, setSourceHealthError] = useState("");
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -259,6 +262,44 @@ function App() {
     return () => { cancelled = true; };
   }, [session?.user?.id, isAdmin, active, adminRefresh]);
 
+
+  useEffect(() => {
+    if (!session?.user?.id || active !== "insights" || analysisTab !== "sources") return;
+    let cancelled = false;
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const loadSourceHealth = async () => {
+      setSourceHealthLoading(true);
+      setSourceHealthError("");
+      const [stats, stats24, events, events24, players, players24] = await Promise.all([
+        supabase.from("match_statistics").select("captured_at", { count: "exact" }).order("captured_at", { ascending: false }).limit(1),
+        supabase.from("match_statistics").select("id", { count: "exact", head: true }).gte("captured_at", since),
+        supabase.from("match_events").select("created_at", { count: "exact" }).order("created_at", { ascending: false }).limit(1),
+        supabase.from("match_events").select("id", { count: "exact", head: true }).gte("created_at", since),
+        supabase.from("player_match_stats").select("synced_at", { count: "exact" }).order("synced_at", { ascending: false }).limit(1),
+        supabase.from("player_match_stats").select("id", { count: "exact", head: true }).gte("synced_at", since)
+      ]);
+      if (cancelled) return;
+      const failed = [stats, stats24, events, events24, players, players24].find(result => result.error);
+      if (failed) {
+        setSourceHealthError(failed.error.message || "Veri güncelliği okunamadı.");
+      } else {
+        setSourceHealth({
+          stats: { count: stats.count || 0, recent24: stats24.count || 0, latest: stats.data?.[0]?.captured_at || null },
+          events: { count: events.count || 0, recent24: events24.count || 0, latest: events.data?.[0]?.created_at || null },
+          players: { count: players.count || 0, recent24: players24.count || 0, latest: players.data?.[0]?.synced_at || null }
+        });
+      }
+      setSourceHealthLoading(false);
+    };
+    loadSourceHealth().catch(error => {
+      if (!cancelled) {
+        setSourceHealthError(error?.message || "Veri güncelliği kontrol edilemedi.");
+        setSourceHealthLoading(false);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [session?.user?.id, active, analysisTab]);
+
   const current = (isAdmin ? [...nav, { section: "YÖNETİM", items: [{ id: "admin", label: "Yönetim Paneli", icon: ShieldCheck }] }] : nav).flatMap(g => g.items).find(x => x.id === active)?.label || "Genel Bakış";
   const filteredNav = useMemo(() => isAdmin ? [...nav, { section: "YÖNETİM", items: [{ id: "admin", label: "Yönetim Paneli", icon: ShieldCheck }] }] : nav, [isAdmin]);
   const go = id => { setActive(id); setMobileOpen(false); setReport(null); };
@@ -292,7 +333,54 @@ function App() {
         {active === "live" && <LiveCenter />}
         {active === "postmatch" && <PostMatchReview />}
         {active === "accuracy" && <ModelPerformance isAdmin={isAdmin} />}
-        {active === "insights" && <><PageTitle eyebrow="DATA & MODEL LAB / 06" title="Veri" accent="laboratuvarı." desc="Kaynakların kalitesini, model metodolojisini ve veri güvenliğini tek merkezden yönet."/><div className="tabs">{["overview","sources","models","quality"].map((t,i)=><button className={analysisTab===t?"active":""} onClick={()=>setAnalysisTab(t)} key={t}>{["Genel bakış","Veri kaynakları","Modeller","Veri kalitesi"][i]}</button>)}</div>{analysisTab==="overview" && <div className="feature-grid"><div className="feature"><Database/><b>Veri katmanı</b><small>Fikstür, bu sezon maçları ve takım performansı</small></div><div className="feature"><BrainCircuit/><b>Model katmanı</b><small>Poisson + Dixon–Coles · %70 takım / %30 lig</small></div><div className="feature"><ShieldCheck/><b>Güven katmanı</b><small>Veri yeterliliği, sonuç doğrulama ve model ölçümü</small></div></div>}{analysisTab==="sources" && <div className="surface"><h2>Bağlı veri sağlayıcıları</h2><p className="muted">OpenFoot ücretsiz Starter anahtarı güvenli kasada saklanır ve fikstür, skor ve puan durumu verilerini sağlar. Oyuncu verileri için API-Football bağlantısı yönetici panelinden etkinleştirilebilir; veriler yalnızca analiz motorunda kullanılır ve analiz ekranında gösterilmez. Sezon fikstürleri sağlayıcının sayfalama bilgisiyle senkronize edilir; veri kapsamı her lig ve sezon için sağlayıcının sunduğu güncel kayıtlara bağlıdır. Bundesliga, Premier League ve UEFA Şampiyonlar Ligi için OpenLigaDB de ek kaynak olarak kullanılır. Canlı olaylar, doğrulanmış ilk 11 ve xG verileri OpenFoot Developer planı gerektirir; bu ücretli özellikler henüz etkin değildir. İddaa bülteninin tamamına ait resmî API bağlantısı doğrulanmış değildir.</p><Badge tone="neutral">OPENFOOT + OPENLIGADB BAĞLI</Badge></div>}{analysisTab==="models" && <div className="model-grid"><div className="model-card"><b>Poisson / Dixon–Coles</b><small>Gol olasılık matrisi ve skor dağılımı</small></div><div className="model-card"><b>Sezon içi ağırlıklandırma</b><small>%70 takım performansı + %30 lig ortalaması</small></div><div className="model-card"><b>Hata öğrenimi</b><small>Başarısız tahminleri pazar ve nedeni ile raporlama</small></div><div className="model-card"><b>Kalibrasyon</b><small>En az 10 sezon içi sonuçtan sonra sınırlı olasılık düzeltmesi</small></div></div>}{analysisTab==="quality" && <div className="surface"><h2>Veri kalite kuralları</h2><div className="principles"><p><CircleCheck/> Kaynağı ve güncelleme zamanı kaydedilir.</p><p><CircleCheck/> Eksik alanlar tahmine dahil edilmez.</p><p><CircleCheck/> Çelişkili veriler işaretlenir.</p><p><CircleCheck/> API anahtarları tarayıcıda tutulmaz.</p></div></div>}</>}
+        {active === "insights" && <><PageTitle eyebrow="DATA & MODEL LAB / 06" title="Veri" accent="laboratuvarı." desc="Kaynakların kalitesini, model metodolojisini ve veri güvenliğini tek merkezden yönet."/><div className="tabs">{["overview","sources","models","quality"].map((t,i)=><button className={analysisTab===t?"active":""} onClick={()=>setAnalysisTab(t)} key={t}>{["Genel bakış","Veri kaynakları","Modeller","Veri kalitesi"][i]}</button>)}</div>{analysisTab==="overview" && <div className="feature-grid"><div className="feature"><Database/><b>Veri katmanı</b><small>Fikstür, bu sezon maçları ve takım performansı</small></div><div className="feature"><BrainCircuit/><b>Model katmanı</b><small>Poisson + Dixon–Coles · %70 takım / %30 lig</small></div><div className="feature"><ShieldCheck/><b>Güven katmanı</b><small>Veri yeterliliği, sonuç doğrulama ve model ölçümü</small></div></div>}{analysisTab==="sources" && <div className="surface">
+  <h2>Veri sağlayıcıları ve kaynak kontrolü</h2>
+  <p className="muted">SKORZE AI maç kayıtlarını ücretsiz veri sağlayıcılarından birleştirir. SofaScore, FotMob ve Flashscore için yalnızca resmî sayfalar ve izin verilen widget bağlantıları kullanılır; özel API uç noktaları veya otomatik sayfa kazıma kullanılmaz.</p>
+  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12,marginTop:16}}>
+    <div className="surface" style={{padding:16}}>
+      <b>SofaScore</b><p className="muted">Resmî canlı widget oluşturucu mevcut. Widget içeriği uygulama içinde görüntülenebilir; bu, ham istatistik API erişimi değildir.</p>
+      <a className="text-action" href="https://corporate.sofascore.com/widgets" target="_blank" rel="noreferrer">Resmî widget sayfası <ArrowUpRight size={14}/></a>
+    </div>
+    <div className="surface" style={{padding:16}}>
+      <b>FotMob</b><p className="muted">Resmî maç ve istatistik sayfalarına bağlantı. SKORZE AI için onaylı herkese açık veri API'si veya resmî gömülebilir widget doğrulanmadı.</p>
+      <a className="text-action" href="https://www.fotmob.com/tr" target="_blank" rel="noreferrer">FotMob'u aç <ArrowUpRight size={14}/></a>
+    </div>
+    <div className="surface" style={{padding:16}}>
+      <b>Flashscore</b><p className="muted">Resmî maç merkezi bağlantısı. Toplu otomatik veri aktarımı veya resmî ücretsiz widget erişimi doğrulanmadı.</p>
+      <a className="text-action" href="https://www.flashscore.com.tr/" target="_blank" rel="noreferrer">Flashscore'u aç <ArrowUpRight size={14}/></a>
+    </div>
+  </div>
+  <div style={{marginTop:20}}>
+    <h3>SKORZE AI veri güncelliği</h3>
+    {sourceHealthLoading && <p className="muted">Veri tabloları kontrol ediliyor...</p>}
+    {sourceHealthError && <p className="muted">Güncellik bilgisi okunamadı: {sourceHealthError}</p>}
+    {sourceHealth && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:10,marginTop:12}}>
+      {[
+        {key:"stats",title:"Maç istatistikleri",latest:sourceHealth.stats.latest,count:sourceHealth.stats.count,recent:sourceHealth.stats.recent24,limit:72},
+        {key:"events",title:"Maç olayları",latest:sourceHealth.events.latest,count:sourceHealth.events.count,recent:sourceHealth.events.recent24,limit:24},
+        {key:"players",title:"Oyuncu-maç verileri",latest:sourceHealth.players.latest,count:sourceHealth.players.count,recent:sourceHealth.players.recent24,limit:48}
+      ].map(item=>{
+        const ageHours=item.latest ? (Date.now()-new Date(item.latest).getTime())/3600000 : Infinity;
+        const fresh=ageHours<=item.limit;
+        return <div key={item.key} style={{border:"1px solid var(--border, #2b3445)",borderRadius:12,padding:14}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center"}}><b>{item.title}</b><span style={{fontSize:11,fontWeight:700,color:fresh?"#16a34a":"#d97706"}}>{item.latest?(fresh?"GÜNCEL":"ESKİ"):"VERİ YOK"}</span></div>
+          <div style={{fontSize:24,fontWeight:700,marginTop:8}}>{item.count.toLocaleString("tr-TR")}</div>
+          <small className="muted">Son 24 saatte: {item.recent.toLocaleString("tr-TR")} kayıt</small><br/>
+          <small className="muted">Son kayıt: {item.latest?new Date(item.latest).toLocaleString("tr-TR"):"—"}</small>
+        </div>;
+      })}
+    </div>}
+  </div>
+  <div style={{marginTop:18,padding:14,borderRadius:12,background:"rgba(217,119,6,.08)"}}>
+    <b>Veri kapsamı uyarısı</b>
+    <p className="muted">Oyuncu maç geçmişi şu anda Fantasy Premier League kaynağına dayanır; Süper Lig dâhil diğer liglerde aynı ayrıntıda oyuncu bazlı maç verisi varmış gibi gösterilmez. Maç istatistikleri kaydı 72 saatten eskiyse ekranda “ESKİ” olarak işaretlenir.</p>
+  </div>
+  <div style={{marginTop:18}}>
+    <h3>Uygulamada kullanılan ücretsiz veri kaynakları</h3>
+    <p className="muted">OpenFoot ana fikstür/sonuç kaynağıdır. OpenLigaDB ve Open-Matchday yardımcı fikstür, skor, olay ve bazı liglerde istatistik verileri sağlar. Aynı maçlar sağlayıcı kimliği veya takım adı + başlama saati ile eşleştirilir; eşleşmeyen/çelişkili kayıtlar otomatik olarak kesin kabul edilmez.</p>
+    <span className="badge">OPENFOOT + OPENLIGADB + OPEN-MATCHDAY</span>
+  </div>
+</div>}{analysisTab==="models" && <div className="model-grid"><div className="model-card"><b>Poisson / Dixon–Coles</b><small>Gol olasılık matrisi ve skor dağılımı</small></div><div className="model-card"><b>Sezon içi ağırlıklandırma</b><small>%70 takım performansı + %30 lig ortalaması</small></div><div className="model-card"><b>Hata öğrenimi</b><small>Başarısız tahminleri pazar ve nedeni ile raporlama</small></div><div className="model-card"><b>Kalibrasyon</b><small>En az 10 sezon içi sonuçtan sonra sınırlı olasılık düzeltmesi</small></div></div>}{analysisTab==="quality" && <div className="surface"><h2>Veri kalite kuralları</h2><div className="principles"><p><CircleCheck/> Kaynağı ve güncelleme zamanı kaydedilir.</p><p><CircleCheck/> Eksik alanlar tahmine dahil edilmez.</p><p><CircleCheck/> Çelişkili veriler işaretlenir.</p><p><CircleCheck/> API anahtarları tarayıcıda tutulmaz.</p></div></div>}</>}
         <footer><span>© 2026 SKORZE AI</span><span>Football intelligence · Built for better decisions</span><span className="footer-status"><i/> DATA TRANSPARENCY FIRST</span></footer>
       </div>
     </main>
