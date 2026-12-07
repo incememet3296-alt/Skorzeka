@@ -4,15 +4,14 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class NesineActivity : Activity() {
     private lateinit var webView: WebView
@@ -23,23 +22,98 @@ class NesineActivity : Activity() {
         window.navigationBarColor = Color.rgb(8, 17, 31)
         CookieManager.getInstance().setAcceptCookie(true)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(8, 17, 31)) }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(8, 4, 8, 4) }
-        val back = Button(this).apply { text = "Geri"; setOnClickListener { if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else finish() } }
-        val title = TextView(this).apply { text = "Nesine"; setTextColor(Color.WHITE); textSize = 18f; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        val close = Button(this).apply { text = "Kapat"; setOnClickListener { finish() } }
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            webChromeClient = WebChromeClient()
+            webViewClient = WebViewClient()
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(8, 17, 31))
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(6, 4, 6, 4)
+        }
+        val back = Button(this).apply {
+            text = "Geri"
+            setOnClickListener { if (webView.canGoBack()) webView.goBack() else finish() }
+        }
+        val title = TextView(this).apply {
+            text = "Nesine"
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val transfer = Button(this).apply {
+            text = "Kuponu aktar"
+            setOnClickListener { captureVisiblePageText() }
+        }
+        val close = Button(this).apply {
+            text = "Kapat"
+            setOnClickListener { finish() }
+        }
         bar.addView(back)
         bar.addView(title)
+        bar.addView(transfer)
         bar.addView(close)
 
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        if (savedInstanceState == null) webView.loadUrl("https://www.nesine.com/") else webView.restoreState(savedInstanceState)
+
+        if (savedInstanceState == null) {
+            webView.loadUrl("https://www.nesine.com/")
+        } else {
+            webView.restoreState(savedInstanceState)
+        }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) { webView.saveState(outState); super.onSaveInstanceState(outState) }
+    private fun captureVisiblePageText() {
+        webView.evaluateJavascript(
+            "(function(){return document.body ? document.body.innerText : '';})()"
+        ) { raw ->
+            val text = try {
+                org.json.JSONTokener(raw ?: "\"\"").nextValue() as? String ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+            if (text.isBlank()) {
+                Toast.makeText(this, "Sayfada aktarılabilir metin bulunamadı.", Toast.LENGTH_LONG).show()
+                return@evaluateJavascript
+            }
+            getSharedPreferences("skorze_bridge", MODE_PRIVATE)
+                .edit()
+                .putString("pending_nesine_coupon_text", text.take(80000))
+                .apply()
+            Toast.makeText(this, "Sayfa içeriği SKORZE AI'ye aktarıldı.", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        webView.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
     @Deprecated("Deprecated in Android 13; retained for back navigation compatibility")
-    override fun onBackPressed() { if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else finish() }
-    override fun onDestroy() { if (::webView.isInitialized) webView.destroy(); super.onDestroy() }
+    override fun onBackPressed() {
+        if (webView.canGoBack()) webView.goBack() else finish()
+    }
+
+    override fun onDestroy() {
+        webView.destroy()
+        super.onDestroy()
+    }
 }
