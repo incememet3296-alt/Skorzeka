@@ -71,6 +71,14 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 - **Arşiv:** Maç kaydı, analiz çalışması ve tahminler mevcut maç/analiz arşivine kaydedilir. Kaynak kontrolü ve varsa OpenFoot maç bağlamı analiz metriklerine eklenir.
 - **Sınırlar:** Bu özellik korumalı bahis sitesi sayfalarını kazımaz, giriş bilgilerini okumaz veya otomatik kupon yapmaz. Tarayıcıdan otomatik maç yakalama ve kupon içeriğini otomatik okuma ayrı bir Android tarayıcı entegrasyonu aşamasıdır.
 
+## İddaa tarayıcısı ve maç aktarımı
+
+- Uygulama içinde Nesine, Misli, Bilyoner, iddaa, Oley ve Tuttur için gömülü tarayıcı alanı bulunur.
+- Bazı siteler `X-Frame-Options` veya `Content-Security-Policy` ile gömülmeyi engeller. Böyle durumlarda site yeni sekmede açılır.
+- Harici sitelerin oturum bilgileri veya sayfa içeriği okunmaz; sitelerin korumalarını aşma veya otomatik kupon gönderme yapılmaz.
+- Kullanıcı kopyaladığı maç metninden takım adlarını ayıklayabilir; lig ve başlama saatini kontrol edip maçı dış maç analizine aktarır.
+- Maç, mevcut SKORZE AI v7 analiz fonksiyonuna gönderilir. Kaynak doğrulaması, veri kapsamı ve manuel fikstür uyarıları analiz raporunda gösterilir.
+
 ## Analiz motoru
 
 - **Poisson:** Gol sayısı ve skor olasılık dağılımı.
