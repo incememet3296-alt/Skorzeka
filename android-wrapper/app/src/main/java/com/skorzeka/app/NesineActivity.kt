@@ -82,7 +82,30 @@ class NesineActivity : Activity() {
 
     private fun captureVisiblePageText() {
         webView.evaluateJavascript(
-            "(function(){return document.body ? document.body.innerText : '';})()"
+            """
+            (function() {
+              const visible = (el) => {
+                const style = window.getComputedStyle(el);
+                const rect = el.getBoundingClientRect();
+                return style.display !== 'none' && style.visibility !== 'hidden' &&
+                  rect.width > 0 && rect.height > 0;
+              };
+              const selectors = [
+                '[class*="kupon" i]', '[id*="kupon" i]',
+                '[class*="coupon" i]', '[id*="coupon" i]',
+                '[class*="betslip" i]', '[id*="betslip" i]',
+                '[class*="bet-slip" i]', '[id*="bet-slip" i]'
+              ].join(',');
+              const candidates = Array.from(document.querySelectorAll(selectors))
+                .filter(visible)
+                .map(el => (el.innerText || '').trim())
+                .filter(text => text.length > 40 && text.length < 30000 &&
+                  /(oran|mac sonucu|gol|kupon|misli)/i.test(text))
+                .sort((a, b) => a.length - b.length);
+              if (candidates.length) return candidates[0];
+              return document.body ? document.body.innerText : '';
+            })()
+            """.trimIndent()
         ) { raw ->
             val text = try {
                 org.json.JSONTokener(raw ?: "\"\"").nextValue() as? String ?: ""
@@ -97,7 +120,7 @@ class NesineActivity : Activity() {
                 .edit()
                 .putString("pending_nesine_coupon_text", text.take(80000))
                 .apply()
-            Toast.makeText(this, "Sayfa içeriği SKORZE AI'ye aktarıldı.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Kupon içeriği SKORZE AI'ye aktarıldı.", Toast.LENGTH_SHORT).show()
             finish()
         }
     }
