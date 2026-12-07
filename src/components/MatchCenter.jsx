@@ -246,7 +246,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
           <div className="mc-match-bottom">
             <small>Kaynak: {sourceTR(match.source)}</small>
           <div className="mc-reference-sites" aria-label="Harici maç kaynakları">
-            <span>Kaynak sitelerde incele:</span>
+            <span>Harici kaynaklarda maç ara (sayfa yeni sekmede açılır):</span>
             {[
               ["SofaScore", "sofascore.com"],
               ["FotMob", "fotmob.com"],
