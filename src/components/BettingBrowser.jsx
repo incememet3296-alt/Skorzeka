@@ -3,6 +3,7 @@ import { ExternalLink, ShieldCheck, ArrowUpRight, Globe, PanelRight, PencilLine,
 import ExternalMatchAnalyzer from "./ExternalMatchAnalyzer.jsx";
 
 const NESINE_URL = "https://www.nesine.com/";
+const NESINE_CHROME_URL = "intent://www.nesine.com/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fwww.nesine.com%2F;end";
 
 export default function BettingBrowser() {
   const [competition, setCompetition] = useState("");
@@ -14,7 +15,6 @@ export default function BettingBrowser() {
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
   const [linkNotice, setLinkNotice] = useState("");
-  const [showNesineInside, setShowNesineInside] = useState(false);
 
   const pasteMatchLink = async () => {
     setError("");
@@ -67,7 +67,7 @@ export default function BettingBrowser() {
       <div>
         <div className="eyebrow">SKORZE AI / NESİNE MATCH ANALYSIS</div>
         <h1>Nesine'den maç <em>analizi.</em></h1>
-        <p>Nesine'deki maç bağlantısını panodan al veya yapıştır; maç bilgilerini tamamlayıp V7 analizini başlat.</p>
+        <p>Nesine'yi Chrome'da aç, maç bağlantısını kopyala ve buraya dönerek analiz et.</p>
       </div>
     </div>
 
@@ -77,21 +77,24 @@ export default function BettingBrowser() {
           <div className="feature-icon"><Globe size={19}/></div>
           <div style={{flex:1,minWidth:0}}>
             <b>Nesine maç ekranı</b>
-            <div className="muted" style={{margin:0}}>Resmî siteyi ayrı sekmede aç.</div>
+            <div className="muted" style={{margin:0}}>Nesine'yi uygulama dışındaki Chrome tarayıcısında aç.</div>
           </div>
         </div>
-        <a className="btn-primary" href={NESINE_URL} target="_blank" rel="noopener noreferrer" style={{display:"inline-flex",alignItems:"center",gap:8,textDecoration:"none"}}>
-          Nesine'yi aç <ExternalLink size={15}/>
+        <a className="btn-primary" href={NESINE_CHROME_URL} target="_blank" rel="noopener noreferrer" style={{display:"inline-flex",alignItems:"center",gap:8,textDecoration:"none"}}>
+          Chrome tarayıcısında Nesine'yi aç <ExternalLink size={15}/>
+        </a>
+        <a href={NESINE_URL} target="_blank" rel="noopener noreferrer" style={{display:"inline-block",marginTop:10,fontSize:12}}>
+          Normal tarayıcı bağlantısını aç
         </a>
         <div className="muted" style={{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,marginTop:16}}>
           <ShieldCheck size={16} style={{flexShrink:0}}/>
-          <span>Nesine güvenlik ayarları nedeniyle sayfasına kopyalama simgesi ekleyemiyoruz. Maçın kendi paylaş/kopyala bağlantısını kullanabilirsin.</span>
+          <span>Nesine, SKORZE AI içindeki gömülü ekranda açılmayacak. Chrome tarayıcısında açılır; böylece maç bağlantısını normal şekilde kopyalayabilirsin.</span>
         </div>
         <div style={{marginTop:22}}>
           <b>Maçı aktarma</b>
           <ol className="muted" style={{paddingLeft:20,lineHeight:1.8,fontSize:13}}>
-            <li>Nesine'de maçı aç ve varsa paylaş/kopyala bağlantısını seç.</li>
-            <li>Buraya dönüp “Panodan bağlantıyı al” düğmesine bas.</li>
+            <li>Chrome'da açılan Nesine sitesinde istediğin maçı bul ve maç bağlantısını kopyala.</li>
+            <li>SKORZE AI'ye dönüp “Panodan bağlantıyı al” düğmesine bas.</li>
             <li>Bağlantı takım bilgisi taşımıyorsa sağdaki alanları tamamla.</li>
           </ol>
         </div>
