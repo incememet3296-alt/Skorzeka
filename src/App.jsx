@@ -215,6 +215,10 @@ function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
   const [active, setActive] = useState("overview");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("open") === "nesine" || params.has("shared_text")) setActive("external");
+  }, []);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [home, setHome] = useState("");
