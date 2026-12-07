@@ -338,7 +338,7 @@ function App() {
   <p className="muted">SKORZE AI maç kayıtlarını ücretsiz veri sağlayıcılarından birleştirir. SofaScore, FotMob ve Flashscore için yalnızca resmî sayfalar ve izin verilen widget bağlantıları kullanılır; özel API uç noktaları veya otomatik sayfa kazıma kullanılmaz.</p>
   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12,marginTop:16}}>
     <div className="surface" style={{padding:16}}>
-      <b>SofaScore</b><p className="muted">Resmî canlı widget oluşturucu mevcut. Widget içeriği uygulama içinde görüntülenebilir; bu, ham istatistik API erişimi değildir.</p>
+      <b>SofaScore</b><p className="muted">Resmî canlı widget oluşturucu mevcut. Bu sürümde yalnızca resmî widget sayfasına bağlantı eklendi; widget henüz maç ekranına gömülmedi ve ham istatistik API erişimi değildir.</p>
       <a className="text-action" href="https://corporate.sofascore.com/widgets" target="_blank" rel="noreferrer">Resmî widget sayfası <ArrowUpRight size={14}/></a>
     </div>
     <div className="surface" style={{padding:16}}>
