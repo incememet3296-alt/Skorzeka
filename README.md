@@ -62,6 +62,15 @@ Starter planı aylık 5.000 istekle fikstür, sonuç ve puan durumu sunar. Canl�
 
 **Önemli sınırlar:** İddaa'nın herkese açık, resmî bir maç listesi API'si doğrulanmadı. Bu nedenle SKORZE AI iddaa bülteninin tamamını aldığını iddia etmez. Ücretsiz kaynaklarda bütün ligler için gerçek xG, sakatlık listesi ve doğrulanmış ilk 11 kapsamı yoktur. Eksik veriler sıfırla doldurulmaz ve tahmin motoruna sahte bilgi olarak eklenmez.
 
+## Dışarıdan maç analizi
+
+- **Fikstürde bulunmayan maç:** Oturum açmış kullanıcı ev sahibi, deplasman, lig/kupa ve başlama zamanını girerek dışarıdan maç analizi başlatabilir.
+- **Kaynak doğrulama:** Önce OpenFoot `/v1/matches?date=YYYY-MM-DD` kontrol edilir. OpenFoot eşleşmesi yoksa yalnızca desteklenen Bundesliga, Premier League ve UEFA Champions League organizasyonlarında OpenLigaDB ikinci kaynak olarak kontrol edilir.
+- **Kontrollü manuel eşleşme:** Kaynaklarda kesin eşleşme bulunamazsa kullanıcı tarafından girilen maç ayrı kaynak bilgisiyle kaydedilir; kaynakta doğrulanmış gibi işaretlenmez.
+- **Model:** Kayıtlı takım geçmişi ve lig geçmişi mevcutsa SKORZE AI v7 analiz motoru kullanır. Yeni takım veya lig geçmişi yoksa başlangıç lig gol ortalamaları kullanılır; düşük veri kapsamı ayrıca gösterilir ve doğruluk/güven garantisi verilmez.
+- **Arşiv:** Maç kaydı, analiz çalışması ve tahminler mevcut maç/analiz arşivine kaydedilir. Kaynak kontrolü ve varsa OpenFoot maç bağlamı analiz metriklerine eklenir.
+- **Sınırlar:** Bu özellik korumalı bahis sitesi sayfalarını kazımaz, giriş bilgilerini okumaz veya otomatik kupon yapmaz. Tarayıcıdan otomatik maç yakalama ve kupon içeriğini otomatik okuma ayrı bir Android tarayıcı entegrasyonu aşamasıdır.
+
 ## Analiz motoru
 
 - **Poisson:** Gol sayısı ve skor olasılık dağılımı.
@@ -82,7 +91,7 @@ Bu olasılıklar istatistiksel tahmindir; kesin sonuç veya kazanç garantisi de
 ## Sunucu fonksiyonları
 
 - \`skorzeka-sync\`: Yetkili yönetici veya güvenli zamanlayıcı tarafından çalıştırılır; takımları ve maçları toplu olarak günceller.
-- \`skorzeka-analyze\`: Oturum açmış kullanıcı için seçilen maçı analiz eder ve tahminleri kaydeder.
+- \`skorzeka-analyze\`: Oturum açmış kullanıcı için seçilen maçı analiz eder ve tahminleri kaydeder.\n- \`skorzeka-external-match-analyze\`: Fikstürde bulunmayan kullanıcı seçimi maçı izinli kaynaklarda arar, kaydeder ve mevcut v7 motoruna yönlendirir.
 
 Kaynak kodları \`supabase/functions/\` altında, veritabanı değişiklikleri \`supabase/migrations/\` altında tutulur.
 
