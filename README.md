@@ -91,7 +91,8 @@ Bu olasılıklar istatistiksel tahmindir; kesin sonuç veya kazanç garantisi de
 ## Sunucu fonksiyonları
 
 - \`skorzeka-sync\`: Yetkili yönetici veya güvenli zamanlayıcı tarafından çalıştırılır; takımları ve maçları toplu olarak günceller.
-- \`skorzeka-analyze\`: Oturum açmış kullanıcı için seçilen maçı analiz eder ve tahminleri kaydeder.\n- \`skorzeka-external-match-analyze\`: Fikstürde bulunmayan kullanıcı seçimi maçı izinli kaynaklarda arar, kaydeder ve mevcut v7 motoruna yönlendirir.
+- \`skorzeka-analyze\`: Oturum açmış kullanıcı için seçilen maçı analiz eder ve tahminleri kaydeder.
+- \`skorzeka-external-match-analyze\`: Fikstürde bulunmayan kullanıcı seçimi maçı izinli kaynaklarda arar, kaydeder ve mevcut v7 motoruna yönlendirir.
 
 Kaynak kodları \`supabase/functions/\` altında, veritabanı değişiklikleri \`supabase/migrations/\` altında tutulur.
 
