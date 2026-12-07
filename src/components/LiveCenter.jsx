@@ -26,34 +26,38 @@ export default function LiveCenter() {
     if (manual) setRefreshing(true);
     setError("");
     try {
-      const [analysisPages, liveResult, syncResult] = await Promise.all([
-        (async () => {
-          const collected = [];
-          for (let offset = 0; offset < 20000; offset += 1000) {
-            const page = await supabase.from("analysis_runs")
-              .select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at")
-              .order("created_at", { ascending: false })
-              .range(offset, offset + 999);
-            if (page.error) throw page.error;
-            collected.push(...(page.data || []));
-            if (!page.data || page.data.length < 1000) break;
-          }
-          return collected;
-        })(),
+      // Canlı merkez yalnızca Türkiye saatine göre bugünün maçlarını gösterir.
+      // Böylece 12 Aralık ve daha sonraki fikstürler canlı ekrana karışmaz.
+      const dayStart = new Date();
+      dayStart.setHours(0, 0, 0, 0);
+      const nextDay = new Date(dayStart);
+      nextDay.setDate(nextDay.getDate() + 1);
+      const [liveResult, syncResult] = await Promise.all([
         supabase.from("matches")
           .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,minute,source_payload")
-          .in("status", ["live", "halftime"])
+          .gte("kickoff_at", dayStart.toISOString())
+          .lt("kickoff_at", nextDay.toISOString())
           .order("kickoff_at", { ascending: true }).limit(500),
         supabase.rpc("skorzeka_live_status")
       ]);
       if (liveResult.error) throw liveResult.error;
       if (syncResult.error) throw syncResult.error;
 
+      const liveRows = liveResult.data || [];
+      const analysisPages = [];
+      const dayMatchIds = liveRows.map(match => match.id);
+      for (let offset = 0; offset < dayMatchIds.length; offset += 200) {
+        const page = await supabase.from("analysis_runs")
+          .select("id,match_id,model_name,probabilities,metrics,confidence,summary,created_at")
+          .in("match_id", dayMatchIds.slice(offset, offset + 200))
+          .order("created_at", { ascending: false }).limit(2000);
+        if (page.error) throw page.error;
+        analysisPages.push(...(page.data || []));
+      }
       const latestAnalysis = new Map();
       for (const run of analysisPages) {
         if (run.match_id && !latestAnalysis.has(run.match_id)) latestAnalysis.set(run.match_id, run);
       }
-      const liveRows = liveResult.data || [];
       const matchIds = [...new Set([...latestAnalysis.keys(), ...liveRows.map(m => m.id)])];
       const matchRows = [];
       for (let offset = 0; offset < matchIds.length; offset += 200) {
