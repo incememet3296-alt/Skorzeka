@@ -7,7 +7,7 @@ const cors = {
   "Content-Type": "application/json"
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
-const norm = (value: string) => String(value || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\b(fc|cf|afc|sc|ac|as|club|the)\b/g, " ").replace(/\s+/g, " ").trim();
+const norm = (value: string) => String(value || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\b(fc|cf|afc|sc|ac|as|club|the|sk|fk|ssc|sv|bsc|ksc|tsg)\b/g, " ").replace(/\s+/g, " ").trim();
 const seasonFor = (date: Date) => {
   const start = date.getUTCMonth() >= 6 ? date.getUTCFullYear() : date.getUTCFullYear() - 1;
   return String(start) + "/" + String((start + 1) % 100).padStart(2, "0");
@@ -20,6 +20,28 @@ const openLigaShortcuts: Record<string, string> = {
 const isSameFixture = (fixture: any, home: string, away: string) =>
   norm(fixture?.homeTeam?.name || fixture?.team1?.teamName || "") === norm(home) &&
   norm(fixture?.awayTeam?.name || fixture?.team2?.teamName || "") === norm(away);
+
+function parseCsv(text: string): Record<string, string>[] {
+  const rows: string[][] = [];
+  let row: string[] = [], field = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (quoted && text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = !quoted;
+    } else if (ch === "," && !quoted) {
+      row.push(field); field = "";
+    } else if ((ch === "\\n" || ch === "\\r") && !quoted) {
+      if (ch === "\\r" && text[i + 1] === "\\n") i++;
+      row.push(field); field = "";
+      if (row.some(value => value.trim())) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  const headers = (rows.shift() || []).map(value => value.trim());
+  return rows.map(values => Object.fromEntries(headers.map((header, index) => [header, (values[index] || "").trim()])));
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -102,6 +124,50 @@ Deno.serve(async (req: Request) => {
     sourceChecks.push({ source: "OpenFoot", status: "request_failed", detail: String(error).slice(0, 180) });
   }
 
+  // Open-Matchday is an attribution-required, non-commercial supplemental fixture list.
+  // Only fixtures with an explicitly published kickoff time are eligible; 22:00 placeholders are ignored.
+  if (!verifiedFixture) {
+    const supplemental: Record<string, { key: string; name: string }> = {
+      "super lig": { key: "TUR_1_super-lig", name: "Süper Lig" },
+      "primeira liga": { key: "POR_1_primeira-liga", name: "Primeira Liga" }
+    };
+    const source = supplemental[norm(competitionInput)];
+    if (source) {
+      try {
+        const response = await fetch("https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/" + source.key + "/fixtures_2627.csv", {
+          headers: { Accept: "text/csv" }, signal: AbortSignal.timeout(10000)
+        });
+        if (response.ok) {
+          const rows = parseCsv(await response.text());
+          const found = rows.find((row: any) =>
+            row.date === day && norm(row.home || "") === norm(homeInput) &&
+            norm(row.away || "") === norm(awayInput) && row.time && row.time !== "22:00"
+          );
+          if (found) verifiedFixture = {
+            id: source.key + ":" + found.date + ":" + norm(found.home) + ":" + norm(found.away),
+            kickoffAt: kickoff.toISOString(),
+            homeTeam: { name: found.home },
+            awayTeam: { name: found.away },
+            competitionName: source.name,
+            provider: "Open-Matchday"
+          };
+          sourceChecks.push({
+            source: "Open-Matchday",
+            status: found ? "fixture_found" : "no_confirmed_exact_match",
+            records_checked: rows.length,
+            license: "Non-commercial informational use only; attribution required"
+          });
+        } else {
+          sourceChecks.push({ source: "Open-Matchday", status: "unavailable", http_status: response.status });
+        }
+      } catch (error) {
+        sourceChecks.push({ source: "Open-Matchday", status: "request_failed", detail: String(error).slice(0, 160) });
+      }
+    } else {
+      sourceChecks.push({ source: "Open-Matchday", status: "not_applicable", detail: "Bu tamamlayıcı fikstür kaynağı şu anda yalnızca Süper Lig ve Primeira Liga için kullanılıyor." });
+    }
+  }
+
   // OpenLigaDB is a free secondary check for the competitions it actually covers.
   if (!verifiedFixture) {
     const shortcut = openLigaShortcuts[norm(competitionInput)];
@@ -159,7 +225,7 @@ Deno.serve(async (req: Request) => {
       external_id: null,
       openfoot_competition_id: verifiedFixture?.competitionId ? String(verifiedFixture.competitionId) : null,
       openfoot_source_name: verifiedFixture?.provider || (verifiedFixture ? "openfoot" : "user_selected_external"),
-      openfoot_source_license: verifiedFixture?.provider === "OpenLigaDB" ? "OpenLigaDB ODbL 1.0" : (verifiedFixture ? "OpenFoot provider terms" : null),
+      openfoot_source_license: verifiedFixture?.provider === "OpenLigaDB" ? "OpenLigaDB ODbL 1.0" : verifiedFixture?.provider === "Open-Matchday" ? "Open-Matchday non-commercial informational use" : (verifiedFixture ? "OpenFoot provider terms" : null),
       openfoot_coverage: {}
     };
     const { data, error } = await db.from("leagues").insert(insertLeague).select("id,name,country,season,openfoot_competition_id").single();
@@ -232,7 +298,7 @@ Deno.serve(async (req: Request) => {
   }
 
   let providerContext: any = null;
-  if (verifiedFixture?.id && verifiedFixture?.provider !== "OpenLigaDB") {
+  if (verifiedFixture?.id && !["OpenLigaDB", "Open-Matchday"].includes(verifiedFixture?.provider || "")) {
     try {
       const headers: Record<string, string> = { Accept: "application/json" };
       if (openFootKey) headers.Authorization = "Bearer " + openFootKey;
