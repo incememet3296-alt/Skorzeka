@@ -17,7 +17,17 @@ class MainActivity : Activity() {
     inner class SkorzeBridge {
         @JavascriptInterface
         fun openNesine() {
-            runOnUiThread { startActivity(Intent(this@MainActivity, NesineActivity::class.java)) }
+            runOnUiThread {
+                try {
+                    startActivity(Intent(this@MainActivity, NesineActivity::class.java))
+                } catch (error: Exception) {
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "Nesine açılamadı: " + (error.message ?: "Bilinmeyen hata"),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 
