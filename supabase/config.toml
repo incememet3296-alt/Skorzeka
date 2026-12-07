@@ -20,3 +20,6 @@ verify_jwt = false
 
 [functions.skorzeka-backtest-v7]
 verify_jwt = false
+
+[functions.skorzeka-external-match-analyze]
+verify_jwt = false
