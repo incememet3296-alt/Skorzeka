@@ -41,3 +41,5 @@
 .mc-prediction-legend i{width:7px;height:7px;border-radius:2px;background:#64748b}
 .mc-prediction-legend .won{background:#36c982}
 .mc-prediction-legend .lost{background:#dc7580}
+
+.mc-reference-sites{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:9px;padding-top:8px;border-top:1px solid #202e40}.mc-reference-sites>span{font-size:8px;color:#8298ad}.mc-reference-sites a{display:inline-flex;align-items:center;padding:5px 8px;border:1px solid #30485b;border-radius:6px;background:#142333;color:#83d9c1;font-size:8px;font-weight:700;text-decoration:none}.mc-reference-sites a:hover{border-color:#58c9aa;background:#18352f}@media(max-width:520px){.mc-reference-sites{gap:5px}.mc-reference-sites>span{width:100%}.mc-reference-sites a{flex:1;justify-content:center}}
