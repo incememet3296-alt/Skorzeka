@@ -4,13 +4,14 @@ import MatchCenter from "./components/MatchCenter.jsx";
 import ModelPerformance from "./components/ModelPerformance.jsx";
 import PostMatchReview from "./components/PostMatchReview.jsx";
 import LiveCenter from "./components/LiveCenter.jsx";
+import ExternalMatchAnalyzer from "./components/ExternalMatchAnalyzer.jsx";
 import {
   Activity, ArrowUpRight, BarChart3, Bell, CalendarDays, ChevronDown,
   ChevronRight, CircleHelp, Clock3, Database, Filter, Gauge, Goal,
   Home, Menu, Search, Settings2, ShieldCheck, Sparkles, Target,
   TrendingUp, Trophy, X, Radio, ClipboardCheck, BrainCircuit, HeartPulse,
   CloudSun, Users, CircleDot, Timer, RefreshCw, Zap, ScanSearch,
-  SlidersHorizontal, CircleCheck, AlertTriangle, Download, UserPlus, UserCheck
+  SlidersHorizontal, CircleCheck, AlertTriangle, Download, UserPlus, UserCheck, Globe
 } from "lucide-react";
 
 const nav = [
@@ -18,6 +19,7 @@ const nav = [
     { id: "overview", label: "Genel Bakış", icon: Home },
     { id: "matches", label: "Maç Merkezi", icon: CalendarDays },
     { id: "prematch", label: "Maç Analizi", icon: ScanSearch },
+    { id: "external", label: "Dışarıdan Maç Analizi", icon: Globe },
     { id: "live", label: "Canlı Takip", icon: Radio },
     { id: "postmatch", label: "Maç Sonrası", icon: ClipboardCheck }
   ]},
@@ -330,6 +332,7 @@ function App() {
         </>}
         {active === "admin" && isAdmin && <AdminDashboard data={adminData} loading={adminLoading} error={adminError} onRefresh={() => setAdminRefresh(value => value + 1)}/>}
         {(active === "matches" || active === "prematch" || active === "saved") && <MatchCenter isAdmin={isAdmin} mode={active} />}
+        {active === "external" && <ExternalMatchAnalyzer />}
         {active === "live" && <LiveCenter />}
         {active === "postmatch" && <PostMatchReview />}
         {active === "accuracy" && <ModelPerformance isAdmin={isAdmin} />}
