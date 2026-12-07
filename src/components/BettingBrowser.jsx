@@ -308,7 +308,7 @@ export default function BettingBrowser({ externalPage = null }) {
         <pre style={{whiteSpace:"pre-wrap",maxHeight:260,overflow:"auto",fontSize:11,padding:12,background:"rgba(0,0,0,.18)",borderRadius:8}}>{String(sourcePage.text || "").slice(0,12000)}</pre>
       </details>
       <a className="text-action" href={sourcePage.url} target="_blank" rel="noreferrer">Kaynak sayfayı görüntüle</a>
-    </section>
+    </section>}
     <section className="surface" style={{padding:22,maxWidth:900}}>
       <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:14}}><div className="feature-icon"><Share2 size={20}/></div><div><b>1. Nesine kuponunu aktar</b><div className="muted" style={{fontSize:13,marginTop:3}}>Kuponunu Nesine içinde hazırla, üst çubuktaki “Kuponu aktar” düğmesine bas.</div></div></div>
       <button type="button" className="btn-primary" onClick={() => { if (window.SkorzeAndroid?.openNesine) window.SkorzeAndroid.openNesine(); else setError("Nesine’yi uygulama içinde açmak için güncel SKORZE AI APK sürümünü yüklemen gerekiyor."); }} style={{display:"inline-flex",alignItems:"center",gap:8}}>Nesine’yi uygulama içinde aç</button>
