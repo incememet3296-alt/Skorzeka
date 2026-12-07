@@ -40,11 +40,15 @@ class MainActivity : Activity() {
             settings.allowContentAccess = false
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
+                private fun isSkorzeHost(url: String?): Boolean {
+                    return try { android.net.Uri.parse(url).host == "skorzeka-one.vercel.app" } catch (_: Exception) { false }
+                }
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    if (url?.startsWith("https://skorzeka-one.vercel.app") != true) view?.removeJavascriptInterface("SkorzeAndroid")
+                    if (isSkorzeHost(url)) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
+                    else view?.removeJavascriptInterface("SkorzeAndroid")
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (url?.startsWith("https://skorzeka-one.vercel.app") == true) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
+                    if (isSkorzeHost(url)) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
                 }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
@@ -52,6 +56,8 @@ class MainActivity : Activity() {
                 }
             }
         }
+        // Köprü, ilk sayfa yüklenirken de hazır olsun; butona erken basıldığında kaybolmasın.
+        webView.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         if (savedInstanceState == null) webView.loadUrl("https://skorzeka-one.vercel.app") else webView.restoreState(savedInstanceState)
