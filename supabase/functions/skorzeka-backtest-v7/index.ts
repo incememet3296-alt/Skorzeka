@@ -7,14 +7,15 @@ function poisson(lambda: number, k: number) {
   let fact = 1; for (let i = 2; i <= k; i++) fact *= i;
   return Math.exp(-lambda) * Math.pow(lambda, k) / fact;
 }
-function fit(rows: any[], homeId: string, awayId: string, kickoff: string) {
+function fit(rows: any[], homeId: string, awayId: string, kickoff: string, params: any = {}) {
+  const halfLifeDays=Number(params.half_life_days??210), regularization=Number(params.regularization??0.18), shrinkage=Number(params.min_team_sample_shrinkage??8);
   const teamIds = [...new Set(rows.flatMap((m: any) => [m.home_team_id, m.away_team_id]))];
   if (!teamIds.includes(homeId)) teamIds.push(homeId);
   if (!teamIds.includes(awayId)) teamIds.push(awayId);
   const index = new Map(teamIds.map((id, i) => [id, i]));
   const weighted = rows.map((m: any) => {
     const days = Math.max(0, (new Date(kickoff).getTime() - new Date(m.kickoff_at).getTime()) / 86400000);
-    return { m, w: Math.pow(0.5, days / 210) };
+    return { m, w: Math.pow(0.5, days / halfLifeDays) };
   });
   const sumW = weighted.reduce((s: number, x: any) => s + x.w, 0);
   const mean = (key: "home_score" | "away_score") => sumW ? weighted.reduce((s: number, x: any) => s + Number(x.m[key]) * x.w, 0) / sumW : (key === "home_score" ? 1.45 : 1.15);
@@ -32,8 +33,8 @@ function fit(rows: any[], homeId: string, awayId: string, kickoff: string) {
         ga[hi] += eh; gd[ai] -= eh; ga[ai] += ea; gd[hi] -= ea;
       }
       for (let t = 0; t < teamIds.length; t++) {
-        attack[t] -= 0.12 * (ga[t] / sumW + 0.18 * attack[t]);
-        defence[t] -= 0.12 * (gd[t] / sumW + 0.18 * defence[t]);
+        attack[t] -= 0.12 * (ga[t] / sumW + regularization * attack[t]);
+        defence[t] -= 0.12 * (gd[t] / sumW + regularization * defence[t]);
       }
       const ma = attack.reduce((a: number,b: number)=>a+b,0)/Math.max(1,attack.length);
       const md = defence.reduce((a: number,b: number)=>a+b,0)/Math.max(1,defence.length);
@@ -46,12 +47,13 @@ function fit(rows: any[], homeId: string, awayId: string, kickoff: string) {
     }
   }
   const hi=index.get(homeId)!,ai=index.get(awayId)!;
-  const rh=count[hi]/(count[hi]+8),ra=count[ai]/(count[ai]+8),rel=Math.sqrt(rh*ra);
+  const rh=count[hi]/(count[hi]+shrinkage),ra=count[ai]/(count[ai]+shrinkage),rel=Math.sqrt(rh*ra);
   const home=clamp(lh*Math.exp(rel*(attack[hi]-defence[ai])),0.15,4.5);
   const away=clamp(la*Math.exp(rel*(attack[ai]-defence[hi])),0.15,4.5);
   return {home,away,leagueHome:lh,leagueAway:la,history:rows.length};
 }
-function currentSeasonForm(rows: any[], teamId: string, kickoff: string, leagueHome: number, leagueAway: number) {
+function currentSeasonForm(rows: any[], teamId: string, kickoff: string, leagueHome: number, leagueAway: number, params: any = {}) {
+  const formHalfLifeMatches=Number(params.season_form_half_life_matches??3), maxSeasonBlend=Number(params.max_season_blend??0.75);
   const date = new Date(kickoff);
   const seasonYear = date.getUTCMonth() >= 6 ? date.getUTCFullYear() : date.getUTCFullYear() - 1;
   const seasonStart = Date.UTC(seasonYear, 6, 1);
@@ -59,7 +61,7 @@ function currentSeasonForm(rows: any[], teamId: string, kickoff: string, leagueH
     .sort((x: any, y: any) => new Date(y.kickoff_at).getTime() - new Date(x.kickoff_at).getTime()).slice(0, 10);
   let gf=0,ga=0,ef=0,ea=0,ws=0;
   recent.forEach((m: any,i:number)=>{
-    const isHome=m.home_team_id===teamId,w=Math.pow(0.5,i/3);
+    const isHome=m.home_team_id===teamId,w=Math.pow(0.5,i/formHalfLifeMatches);
     gf+=Number(isHome?m.home_score:m.away_score)*w;
     ga+=Number(isHome?m.away_score:m.home_score)*w;
     ef+=(isHome?leagueHome:leagueAway)*w;
@@ -67,7 +69,7 @@ function currentSeasonForm(rows: any[], teamId: string, kickoff: string, leagueH
     ws+=w;
   });
   const n=recent.length;
-  return {attack:ef?clamp(gf/ef,0.65,1.45):1,defence:ea?clamp(ga/ea,0.65,1.45):1,weight:Math.min(0.75,n/(n+4)),matches:n};
+  return {attack:ef?clamp(gf/ef,0.65,1.45):1,defence:ea?clamp(ga/ea,0.65,1.45):1,weight:Math.min(maxSeasonBlend,n/(n+4)),matches:n};
 }
 function forecast(h: number, a: number) {
   const max=12, matrix:number[][]=[]; let total=0,home=0,draw=0,away=0,over=0,btts=0;
@@ -109,6 +111,7 @@ Deno.serve(async(req:Request)=>{
   }
   let body:any={};try{body=await req.json();}catch{}
   const now=new Date(),to=body.to?new Date(body.to):now,from=body.from?new Date(body.from):new Date(to.getTime()-120*86400000);
+  const params={half_life_days:clamp(Number(body.half_life_days)||210,90,365),regularization:clamp(Number(body.regularization)||0.18,0.05,0.5),min_team_sample_shrinkage:clamp(Number(body.min_team_sample_shrinkage)||8,3,20),season_form_half_life_matches:clamp(Number(body.season_form_half_life_matches)||3,1,8),max_season_blend:clamp(Number(body.max_season_blend)||0.75,0.35,0.85)};
   const windowSize=Math.max(60,Math.min(250,Number(body.window_size)||200));
   const batchSize=Math.max(1,Math.min(100,Number(body.batch_size)||60));
   const requestedOffset=body.offset===undefined||body.offset===null?null:Math.max(0,Number(body.offset)||0);
@@ -132,9 +135,9 @@ Deno.serve(async(req:Request)=>{
   for(let i=0;i<targets.length;i++){
     const m=targets[i];
     const history=all.filter(x=>x.league_id===m.league_id&&new Date(x.kickoff_at)<new Date(m.kickoff_at)&&new Date(x.kickoff_at)>=new Date(new Date(m.kickoff_at).getTime()-1095*86400000)).slice(-1200);
-    const strength=fit(history,m.home_team_id,m.away_team_id,m.kickoff_at);
-    const hf=currentSeasonForm(history,m.home_team_id,m.kickoff_at,strength.leagueHome,strength.leagueAway);
-    const af=currentSeasonForm(history,m.away_team_id,m.kickoff_at,strength.leagueHome,strength.leagueAway);
+    const strength=fit(history,m.home_team_id,m.away_team_id,m.kickoff_at,params);
+    const hf=currentSeasonForm(history,m.home_team_id,m.kickoff_at,strength.leagueHome,strength.leagueAway,params);
+    const af=currentSeasonForm(history,m.away_team_id,m.kickoff_at,strength.leagueHome,strength.leagueAway,params);
     const homeFactor=clamp(hf.attack*af.defence,0.65,1.45);
     const awayFactor=clamp(af.attack*hf.defence,0.65,1.45);
     const adjustedHome=clamp(strength.home*Math.exp(hf.weight*Math.log(homeFactor)),0.15,4.5);
@@ -159,7 +162,7 @@ Deno.serve(async(req:Request)=>{
     evaluation:"Strict chronological holdout; each fixture only uses same-league results before its kickoff, max 3 years.",
     period:{from:from.toISOString(),to:to.toISOString()},
     total_matches:evaluationWindow.length,training_period_matches:holdoutStart,holdout_matches:Math.max(0,evaluationWindow.length-holdoutStart),batch_offset:offset,batch_size:targets.length,
-    half_life_days:210,regularization:0.18,minimum_team_sample_shrinkage:8,
+    half_life_days:params.half_life_days,regularization:params.regularization,minimum_team_sample_shrinkage:params.min_team_sample_shrinkage,parameters:params,
     v7:{one_x_two:summarize(v5.one),over_under_2_5:summarize(v5.total),both_teams_to_score:summarize(v5.btts)},
     league_baseline:{one_x_two:summarize(baseline.one),over_under_2_5:summarize(baseline.total),both_teams_to_score:summarize(baseline.btts)},
     comparison:{
