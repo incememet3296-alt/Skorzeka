@@ -47,10 +47,17 @@ Deno.serve(async (req: Request) => {
   if (runError || !run) return json({ error: "Tahmin değerlendirme kaydı açılamadı: " + (runError?.message || "unknown") }, 500);
 
   try {
-    const { data: pending, error: pendingError } = await db.from("predictions")
-      .select("id,match_id,analysis_run_id,market,selection,probability")
-      .is("result", null).order("created_at", { ascending: true }).limit(2000);
-    if (pendingError) throw new Error("Bekleyen tahminler alınamadı: " + pendingError.message);
+    const pending: any[] = [];
+    const pendingPageSize = 1000;
+    for (let offset = 0; offset < 50000; offset += pendingPageSize) {
+      const { data, error } = await db.from("predictions")
+        .select("id,match_id,analysis_run_id,market,selection,probability")
+        .is("result", null).order("created_at", { ascending: true })
+        .range(offset, offset + pendingPageSize - 1);
+      if (error) throw new Error("Bekleyen tahminler alınamadı: " + error.message);
+      pending.push(...(data || []));
+      if (!data || data.length < pendingPageSize) break;
+    }
 
     const matchIds = [...new Set((pending || []).map((p: any) => p.match_id))];
     let matches: any[] = [];
@@ -69,8 +76,9 @@ Deno.serve(async (req: Request) => {
     const teamIds = [...new Set(matches.flatMap((m: any) => [m.home_team_id, m.away_team_id]))];
     const analysisIds = [...new Set(candidates.map((p: any) => p.analysis_run_id).filter(Boolean))];
 
-    const [statsResult, analysisResult, teamResult, leagueResult] = await Promise.all([
+    const [statsResult, eventsResult, analysisResult, teamResult, leagueResult] = await Promise.all([
       candidateMatchIds.length ? db.from("match_statistics").select("match_id,team_id,stats").in("match_id", candidateMatchIds) : Promise.resolve({ data: [], error: null }),
+      candidateMatchIds.length ? db.from("match_events").select("match_id,event_type,minute,details").in("match_id", candidateMatchIds).eq("event_type", "goal") : Promise.resolve({ data: [], error: null }),
       analysisIds.length ? db.from("analysis_runs").select("id,model_name,metrics").in("id", analysisIds) : Promise.resolve({ data: [], error: null }),
       teamIds.length ? db.from("teams").select("id,name").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
       [...new Set(matches.map((m: any) => m.league_id).filter(Boolean))].length
@@ -78,6 +86,7 @@ Deno.serve(async (req: Request) => {
         : Promise.resolve({ data: [], error: null })
     ]);
     if (statsResult.error) throw new Error("Maç istatistikleri okunamadı: " + statsResult.error.message);
+    if (eventsResult.error) throw new Error("Gol olayları okunamadı: " + eventsResult.error.message);
     if (analysisResult.error) throw new Error("Analiz kayıtları okunamadı: " + analysisResult.error.message);
     if (teamResult.error) throw new Error("Takım adları okunamadı: " + teamResult.error.message);
     if (leagueResult.error) throw new Error("Lig adları okunamadı: " + leagueResult.error.message);
@@ -90,6 +99,11 @@ Deno.serve(async (req: Request) => {
     for (const row of statsResult.data || []) {
       if (!statsByMatch.has(row.match_id)) statsByMatch.set(row.match_id, []);
       statsByMatch.get(row.match_id)!.push(row);
+    }
+    const goalEventsByMatch = new Map<string, any[]>();
+    for (const row of eventsResult.data || []) {
+      if (!goalEventsByMatch.has(row.match_id)) goalEventsByMatch.set(row.match_id, []);
+      goalEventsByMatch.get(row.match_id)!.push(row);
     }
 
     const updates: any[] = [];
@@ -127,12 +141,22 @@ Deno.serve(async (req: Request) => {
         const awayStats = rows.find((r: any) => r.team_id === m.away_team_id);
         const homeHt = homeStats?.stats?.halftime_goals;
         const awayHt = awayStats?.stats?.halftime_goals;
-        if (homeHt === null || homeHt === undefined || awayHt === null || awayHt === undefined ||
-            !Number.isFinite(Number(homeHt)) || !Number.isFinite(Number(awayHt))) {
+        let firstHalfTotal: number | null = null;
+        if (homeHt !== null && homeHt !== undefined && awayHt !== null && awayHt !== undefined &&
+            Number.isFinite(Number(homeHt)) && Number.isFinite(Number(awayHt))) {
+          firstHalfTotal = Number(homeHt) + Number(awayHt);
+        } else {
+          // Use event fallback only when the stored goal-event count reconciles
+          // exactly with the full-time score; incomplete event feeds are not treated as zero goals.
+          const goalEvents = goalEventsByMatch.get(p.match_id) || [];
+          if (goalEvents.length === totalGoals && totalGoals > 0) {
+            firstHalfTotal = goalEvents.filter((event: any) => Number(event.minute) <= 45).length;
+          }
+        }
+        if (firstHalfTotal === null) {
           skippedFirstHalfWithoutStats++;
           continue;
         }
-        const firstHalfTotal = Number(homeHt) + Number(awayHt);
         const scored = firstHalfTotal > 0;
         actual = firstHalfTotal;
         outcome = p.selection === "goal" ? scored : !scored;
@@ -198,9 +222,20 @@ Deno.serve(async (req: Request) => {
       settled += results.filter(Boolean).length;
     }
 
-    const { data: settledRows, error: settledError } = await db.from("predictions")
-      .select("match_id,market,selection,probability,result,created_at,analysis_runs!inner(model_name)")
-      .in("analysis_runs.model_name", MODEL_NAMES).in("result", ["won", "lost"]).limit(10000);
+    const settledRows: any[] = [];
+    const settledPageSize = 1000;
+    for (let offset = 0; offset < 50000; offset += settledPageSize) {
+      const { data, error } = await db.from("predictions")
+        .select("match_id,market,selection,probability,result,created_at,analysis_runs!inner(model_name)")
+        .eq("analysis_runs.model_name", MODEL_NAMES[4])
+        .in("result", ["won", "lost"])
+        .order("created_at", { ascending: false })
+        .range(offset, offset + settledPageSize - 1);
+      if (error) throw new Error("V7 model öğrenme verileri okunamadı: " + error.message);
+      settledRows.push(...(data || []));
+      if (!data || data.length < settledPageSize) break;
+    }
+    const settledError = null;
     if (settledError) throw new Error("Model öğrenme verileri okunamadı: " + settledError.message);
     // Repeated analyses of the same fixture are not independent learning samples.
     // Keep only the latest pre-match prediction for each model/match/market/selection.
@@ -227,6 +262,15 @@ Deno.serve(async (req: Request) => {
       const sampleCount = rows.length;
       const averageProbability = rows.reduce((sum: number, row: any) => sum + Number(row.probability) / 100, 0) / sampleCount;
       const observedRate = rows.filter((row: any) => row.result === "won").length / sampleCount;
+      const brier = rows.reduce((sum: number, row: any) => {
+        const p = Math.max(0.000001, Math.min(0.999999, Number(row.probability) / 100));
+        const y = row.result === "won" ? 1 : 0;
+        return sum + Math.pow(p - y, 2);
+      }, 0) / sampleCount;
+      const logLoss = rows.reduce((sum: number, row: any) => {
+        const p = Math.max(0.000001, Math.min(0.999999, Number(row.probability) / 100));
+        return sum - Math.log(row.result === "won" ? p : 1 - p);
+      }, 0) / sampleCount;
       const multiplier = sampleCount >= 100 && averageProbability > 0
         ? Math.max(0.85, Math.min(1.15, observedRate / averageProbability)) : 1;
       snapshots.push({
@@ -239,6 +283,9 @@ Deno.serve(async (req: Request) => {
         details: {
           minimum_sample_required: 100,
           settled_predictions: sampleCount,
+          brier_score: Number(brier.toFixed(6)),
+          log_loss: Number(logLoss.toFixed(6)),
+          calibration_gap: Number((observedRate - averageProbability).toFixed(5)),
           explanation: sampleCount >= 100
             ? "Bu seçim için yeterli örneklem oluştu; sınırlı olasılık kalibrasyonu kullanılabilir."
             : "Olasılık değiştirilmedi. En az 100 sonuçlanmış tahmin bekleniyor."
