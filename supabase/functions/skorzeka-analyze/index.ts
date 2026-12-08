@@ -7,6 +7,7 @@ const cors = {
   "Content-Type": "application/json"
 };
 
+const MODEL_NAME = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic";
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -29,7 +30,10 @@ function weightedAverage(rows: any[], teamId: string) {
   return { gf: gf / Math.max(weightSum, 0.0001), ga: ga / Math.max(weightSum, 0.0001), n: rows.length };
 }
 
-function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId: string, kickoffAt: string, leagueHome: number, leagueAway: number) {
+function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId: string, kickoffAt: string, leagueHome: number, leagueAway: number, params: any = {}) {
+  const halfLifeDays = Number(params.half_life_days ?? 210);
+  const regularization = Number(params.regularization ?? 0.18);
+  const shrinkage = Number(params.min_team_sample_shrinkage ?? 8);
   const teamIds = [...new Set(rows.flatMap((m: any) => [m.home_team_id, m.away_team_id]))];
   if (!teamIds.includes(homeTeamId)) teamIds.push(homeTeamId);
   if (!teamIds.includes(awayTeamId)) teamIds.push(awayTeamId);
@@ -38,14 +42,13 @@ function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId:
   const defence = Array(teamIds.length).fill(0);
   const weightedRows = rows.map((m: any) => {
     const days = Math.max(0, (new Date(kickoffAt).getTime() - new Date(m.kickoff_at).getTime()) / 86400000);
-    return { m, weight: Math.pow(0.5, days / 210) };
+    return { m, weight: Math.pow(0.5, days / halfLifeDays) };
   }).filter((x: any) => Number.isFinite(x.weight) && x.weight > 0);
   const weightSum = weightedRows.reduce((sum: number, x: any) => sum + x.weight, 0);
   const effectiveMatches = weightSum;
   const teamCounts = Array(teamIds.length).fill(0);
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   if (weightSum > 0) {
-    const regularization = 0.18;
     const learningRate = 0.12;
     for (let epoch = 0; epoch < 180; epoch++) {
       const gradAttack = Array(teamIds.length).fill(0);
@@ -81,8 +84,8 @@ function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId:
     }
   }
   const hi = index.get(homeTeamId)!, ai = index.get(awayTeamId)!;
-  const homeReliability = teamCounts[hi] / (teamCounts[hi] + 8);
-  const awayReliability = teamCounts[ai] / (teamCounts[ai] + 8);
+  const homeReliability = teamCounts[hi] / (teamCounts[hi] + shrinkage);
+  const awayReliability = teamCounts[ai] / (teamCounts[ai] + shrinkage);
   const reliability = Math.sqrt(homeReliability * awayReliability);
   const homeAttack = attack[hi];
   const awayDefence = defence[ai];
@@ -100,8 +103,8 @@ function fitTimeDecayedTeamStrength(rows: any[], homeTeamId: string, awayTeamId:
     reliability: Number(reliability.toFixed(3)),
     training_matches: rows.length,
     effective_training_matches: Number(effectiveMatches.toFixed(1)),
-    half_life_days: 210,
-    regularization: 0.18,
+    half_life_days: halfLifeDays,
+    regularization,
     epochs: 180
   };
 }
@@ -468,7 +471,18 @@ Deno.serve(async (req: Request) => {
   const useAwayVenue = awayVenueHistory.length >= 3;
   const h = homeHistory.length ? weightedAverage(useHomeVenue ? homeVenueHistory : homeHistory, match.home_team_id) : { gf: leagueHome, ga: leagueAway, n: 0 };
   const a = awayHistory.length ? weightedAverage(useAwayVenue ? awayVenueHistory : awayHistory, match.away_team_id) : { gf: leagueAway, ga: leagueHome, n: 0 };
-  const teamStrength = fitTimeDecayedTeamStrength(baselineRows, match.home_team_id, match.away_team_id, match.kickoff_at, leagueHome, leagueAway);
+  const { data: learnedConfig, error: learnedConfigError } = await db.from("model_runtime_config")
+    .select("details,status,validation_samples,validation_brier,baseline_validation_brier")
+    .eq("model_name", MODEL_NAME).maybeSingle();
+  const storedParameters = learnedConfig?.details?.selected_parameters || {};
+  const learnedParameters = {
+    half_life_days: clamp(Number(storedParameters.half_life_days ?? 210), 90, 365),
+    regularization: clamp(Number(storedParameters.regularization ?? 0.18), 0.05, 0.5),
+    min_team_sample_shrinkage: clamp(Number(storedParameters.min_team_sample_shrinkage ?? 8), 3, 20),
+    season_form_half_life_matches: clamp(Number(storedParameters.season_form_half_life_matches ?? 3), 1, 8),
+    max_season_blend: clamp(Number(storedParameters.max_season_blend ?? 0.75), 0.35, 0.85)
+  };
+  const teamStrength = fitTimeDecayedTeamStrength(baselineRows, match.home_team_id, match.away_team_id, match.kickoff_at, leagueHome, leagueAway, learnedParameters);
   // Current-season performance is treated as the strongest signal of a team's present level.
   // Prior seasons remain a stabilizing prior, not the primary description of today's squad.
   const seasonForm = (rows: any[], teamId: string) => {
@@ -477,7 +491,7 @@ Deno.serve(async (req: Request) => {
     let gf = 0, ga = 0, expectedFor = 0, expectedAgainst = 0, weightSum = 0;
     recent.forEach((m: any, i: number) => {
       const isHome = m.home_team_id === teamId;
-      const weight = Math.pow(0.5, i / 3);
+      const weight = Math.pow(0.5, i / learnedParameters.season_form_half_life_matches);
       gf += Number(isHome ? m.home_score : m.away_score) * weight;
       ga += Number(isHome ? m.away_score : m.home_score) * weight;
       expectedFor += (isHome ? leagueHome : leagueAway) * weight;
@@ -492,7 +506,7 @@ Deno.serve(async (req: Request) => {
       goals_against_per_match: weightSum ? Number((ga / weightSum).toFixed(2)) : null,
       attack_ratio: expectedFor ? clamp(gf / expectedFor, 0.65, 1.45) : 1,
       defensive_vulnerability: expectedAgainst ? clamp(ga / expectedAgainst, 0.65, 1.45) : 1,
-      blend_weight: Math.min(0.75, matches / (matches + 4))
+      blend_weight: Math.min(learnedParameters.max_season_blend, matches / (matches + 4))
     };
   };
   const homeSeasonForm = seasonForm(homeHistory, match.home_team_id);
@@ -503,9 +517,16 @@ Deno.serve(async (req: Request) => {
   const baseLambdaAway = clamp(teamStrength.lambdaAway * Math.exp(awaySeasonForm.blend_weight * Math.log(awayFormFactor)), 0.15, 4.5);
   const lambdaHome = clamp(baseLambdaHome * Number(homePlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
   const lambdaAway = clamp(baseLambdaAway * Number(awayPlayerImpact.lambda_multiplier || 1), 0.15, 4.5);
-  const modelName = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic";
+  const modelName = MODEL_NAME;
   const teamModelWeight = 1;
-  const runtimeConfig = { status: "time_decayed_attack_defence", validation_samples: 0, validation_brier: null, baseline_validation_brier: null };
+  const runtimeConfig = {
+    status: learnedConfig?.status || "default_parameters",
+    validation_samples: Number(learnedConfig?.validation_samples || 0),
+    validation_brier: learnedConfig?.validation_brier ?? null,
+    baseline_validation_brier: learnedConfig?.baseline_validation_brier ?? null,
+    parameters: learnedParameters,
+    lookup_error: learnedConfigError?.message || null
+  };
   const dcProbability = (homeLambda: number, awayLambda: number, hg: number, ag: number) => {
     let p = poisson(homeLambda, hg) * poisson(awayLambda, ag);
     const rho = -0.06;
@@ -608,6 +629,7 @@ Deno.serve(async (req: Request) => {
   };
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
+    model_learning: { runtime: runtimeConfig, parameter_source: learnedConfig ? "chronological_holdout_selected" : "safe_defaults" },
     expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Sağlayıcı xG verisi değil; son üç yıla kadar aynı ligdeki maçlardan 210 günlük zaman ağırlığıyla öğrenilmiş hücum/savunma gücü ve lig gol ortalaması." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     current_season_form: {
