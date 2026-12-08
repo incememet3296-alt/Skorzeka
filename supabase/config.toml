@@ -23,3 +23,6 @@ verify_jwt = false
 
 [functions.skorzeka-external-match-analyze]
 verify_jwt = false
+
+[functions.skorzeka-v7-train]
+verify_jwt = false
