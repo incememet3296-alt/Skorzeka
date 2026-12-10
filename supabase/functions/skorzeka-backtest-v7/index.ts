@@ -127,11 +127,19 @@ Deno.serve(async(req:Request)=>{
   }
   const evaluationWindow=all.filter(m=>new Date(m.kickoff_at)>=from&&new Date(m.kickoff_at)<to).slice(-windowSize);
   if(evaluationWindow.length<60)return json({error:"Güvenilir kronolojik test için en az 60 maç gerekli.",available_matches:evaluationWindow.length},422);
+  const {data: halftimeRowsRaw,error: halftimeRowsError}=await db.from("match_statistics").select("match_id,team_id,stats").limit(5000);
+  if(halftimeRowsError)return json({error:"Devre skorları alınamadı: "+halftimeRowsError.message},500);
+  const halftimeByMatch=new Map<string,any[]>();
+  for(const row of halftimeRowsRaw||[]){
+    if(row.stats?.halftime_goals===null||row.stats?.halftime_goals===undefined)continue;
+    if(!halftimeByMatch.has(row.match_id))halftimeByMatch.set(row.match_id,[]);
+    halftimeByMatch.get(row.match_id)!.push(row);
+  }
   const holdoutStart=Math.floor(evaluationWindow.length*0.7);
   const offset=requestedOffset===null?holdoutStart:requestedOffset;
   const targets=evaluationWindow.slice(offset,offset+batchSize);
   if(!targets.length)return json({error:"Bu test aralığında istenen parti için maç yok.",evaluation_window_matches:evaluationWindow.length,offset},422);
-  const v5={one:[],total:[],btts:[]},baseline={one:[],total:[],btts:[]};
+  const v5={one:[],total:[],btts:[],firstHalf:[]},baseline={one:[],total:[],btts:[],firstHalf:[]};
   for(let i=0;i<targets.length;i++){
     const m=targets[i];
     const history=all.filter(x=>x.league_id===m.league_id&&new Date(x.kickoff_at)<new Date(m.kickoff_at)&&new Date(x.kickoff_at)>=new Date(new Date(m.kickoff_at).getTime()-1095*86400000)).slice(-1200);
@@ -147,6 +155,33 @@ Deno.serve(async(req:Request)=>{
     const actualOne=m.home_score>m.away_score?0:m.home_score===m.away_score?1:2;
     const actualTotal=Number(m.home_score)+Number(m.away_score)>=3?0:1;
     const actualBtts=m.home_score>0&&m.away_score>0?0:1;
+    let halftimeTotal:number|null=null;
+    const targetHtRows=halftimeByMatch.get(m.id)||[];
+    const targetHomeHt=targetHtRows.find((row:any)=>row.team_id===m.home_team_id)?.stats?.halftime_goals;
+    const targetAwayHt=targetHtRows.find((row:any)=>row.team_id===m.away_team_id)?.stats?.halftime_goals;
+    if(targetHomeHt!==null&&targetHomeHt!==undefined&&targetAwayHt!==null&&targetAwayHt!==undefined&&Number.isFinite(Number(targetHomeHt))&&Number.isFinite(Number(targetAwayHt))){
+      halftimeTotal=Number(targetHomeHt)+Number(targetAwayHt);
+    } else if(Number(m.home_score)+Number(m.away_score)===0){
+      halftimeTotal=0;
+    }
+    let halftimeWeighted=0,halftimeWeightSum=0,halftimeSamples=0;
+    for(const hist of history){
+      const rows=halftimeByMatch.get(hist.id)||[];
+      const hHt=rows.find((row:any)=>row.team_id===hist.home_team_id)?.stats?.halftime_goals;
+      const aHt=rows.find((row:any)=>row.team_id===hist.away_team_id)?.stats?.halftime_goals;
+      const fullTotal=Number(hist.home_score)+Number(hist.away_score);
+      if(hHt===null||hHt===undefined||aHt===null||aHt===undefined||fullTotal<=0)continue;
+      const days=Math.max(0,(new Date(m.kickoff_at).getTime()-new Date(hist.kickoff_at).getTime())/86400000);
+      const weight=Math.pow(0.5,days/210);
+      halftimeWeighted+=((Number(hHt)+Number(aHt))/fullTotal)*weight;
+      halftimeWeightSum+=weight;
+      halftimeSamples++;
+    }
+    const empiricalShare=halftimeWeightSum?halftimeWeighted/halftimeWeightSum:0.45;
+    const halftimeReliability=halftimeSamples/(halftimeSamples+12);
+    const firstHalfShare=clamp(0.45*(1-halftimeReliability)+empiricalShare*halftimeReliability,0.30,0.60);
+    const firstHalfProbability=clamp(1-Math.exp(-firstHalfShare*(adjustedHome+adjustedAway)),0.001,0.999);
+    const baselineFirstHalfProbability=clamp(1-Math.exp(-0.45*(strength.leagueHome+strength.leagueAway)),0.001,0.999);
     const globalIndex=offset+i;
     if(globalIndex>=holdoutStart){
       v5.one.push(score([model.home,model.draw,model.away],actualOne));
@@ -155,6 +190,11 @@ Deno.serve(async(req:Request)=>{
       baseline.one.push(score([base.home,base.draw,base.away],actualOne));
       baseline.total.push(score([base.over,base.under],actualTotal));
       baseline.btts.push(score([base.btts,base.noBtts],actualBtts));
+      if(halftimeTotal!==null){
+        const actualFirstHalf=halftimeTotal>0?0:1;
+        v5.firstHalf.push(score([firstHalfProbability,1-firstHalfProbability],actualFirstHalf));
+        baseline.firstHalf.push(score([baselineFirstHalfProbability,1-baselineFirstHalfProbability],actualFirstHalf));
+      }
     }
   }
   const result={
@@ -163,14 +203,16 @@ Deno.serve(async(req:Request)=>{
     period:{from:from.toISOString(),to:to.toISOString()},
     total_matches:evaluationWindow.length,training_period_matches:holdoutStart,holdout_matches:Math.max(0,evaluationWindow.length-holdoutStart),batch_offset:offset,batch_size:targets.length,
     half_life_days:params.half_life_days,regularization:params.regularization,minimum_team_sample_shrinkage:params.min_team_sample_shrinkage,parameters:params,
-    v7:{one_x_two:summarize(v5.one),over_under_2_5:summarize(v5.total),both_teams_to_score:summarize(v5.btts)},
-    league_baseline:{one_x_two:summarize(baseline.one),over_under_2_5:summarize(baseline.total),both_teams_to_score:summarize(baseline.btts)},
+    v7:{one_x_two:summarize(v5.one),over_under_2_5:summarize(v5.total),both_teams_to_score:summarize(v5.btts),first_half_over_0_5:summarize(v5.firstHalf)},
+    league_baseline:{one_x_two:summarize(baseline.one),over_under_2_5:summarize(baseline.total),both_teams_to_score:summarize(baseline.btts),first_half_over_0_5:summarize(baseline.firstHalf)},
+    first_half_validation:{available_samples:v5.firstHalf.length,minimum_samples_for_calibration:100,scoring_source:"Verified halftime statistics; final 0-0 scores are deterministically treated as no first-half goal. Matches without halftime evidence are excluded."},
     comparison:{
       one_x_two_brier_delta:Number((summarize(v5.one)!.brier-summarize(baseline.one)!.brier).toFixed(5)),
       total_goals_brier_delta:Number((summarize(v5.total)!.brier-summarize(baseline.total)!.brier).toFixed(5)),
-      btts_brier_delta:Number((summarize(v5.btts)!.brier-summarize(baseline.btts)!.brier).toFixed(5))
+      btts_brier_delta:Number((summarize(v5.btts)!.brier-summarize(baseline.btts)!.brier).toFixed(5)),
+      first_half_over_0_5_brier_delta:summarize(v5.firstHalf)&&summarize(baseline.firstHalf)?Number((summarize(v5.firstHalf)!.brier-summarize(baseline.firstHalf)!.brier).toFixed(5)):null
     },
-    warning:"Bu test yalnızca eldeki sonuç/fikstür verisini kapsar. Bahis oranı, doğrulanmış xG, kadro/ilk 11 ve sakatlık bilgisi test girdisi değildir. Daha iyi Brier daha düşük değerdir; tek başına kârlılık veya kesin doğruluk garantisi değildir."
+    warning:"İlk yarı testi yalnızca doğrulanmış devre skoru bulunan maçları kapsar; örneklem 100 maçın altındaysa kalibrasyon için yeterli sayılmaz. Bu test bahis oranı, doğrulanmış xG, kadro/ilk 11 ve sakatlık bilgisi içermez. Daha düşük Brier daha iyidir; kesin doğruluk veya kârlılık garantisi değildir."
   };
   const {error:logError}=await db.from("data_sync_runs").insert({source:"v7_model_backtest_batch",status:"success",events_seen:targets.length,events_inserted:0,events_updated:0,details:result});
   if(logError)return json({error:"Test tamamlandı fakat rapor kaydedilemedi: "+logError.message,result},500);
