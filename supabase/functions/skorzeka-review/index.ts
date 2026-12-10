@@ -119,6 +119,7 @@ Deno.serve(async (req: Request) => {
       let outcome: boolean | null = null;
       let reason: string | null = null;
       let explanation = "";
+      let actualSource: string | null = null;
 
       if (p.market === "1x2") {
         actual = actual1x2;
@@ -145,12 +146,19 @@ Deno.serve(async (req: Request) => {
         if (homeHt !== null && homeHt !== undefined && awayHt !== null && awayHt !== undefined &&
             Number.isFinite(Number(homeHt)) && Number.isFinite(Number(awayHt))) {
           firstHalfTotal = Number(homeHt) + Number(awayHt);
+          actualSource = "halftime_statistics";
+        } else if (totalGoals === 0) {
+          // A 0-0 full-time score proves that the first half also had zero goals.
+          firstHalfTotal = 0;
+          actualSource = "full_time_zero_zero";
         } else {
-          // Use event fallback only when the stored goal-event count reconciles
-          // exactly with the full-time score; incomplete event feeds are not treated as zero goals.
+          // Event timing is accepted only when every full-time goal is represented.
           const goalEvents = goalEventsByMatch.get(p.match_id) || [];
-          if (goalEvents.length === totalGoals && totalGoals > 0) {
+          const allMinutesValid = goalEvents.length === totalGoals &&
+            goalEvents.every((event: any) => Number.isFinite(Number(event.minute)));
+          if (allMinutesValid && totalGoals > 0) {
             firstHalfTotal = goalEvents.filter((event: any) => Number(event.minute) <= 45).length;
+            actualSource = "complete_goal_events";
           }
         }
         if (firstHalfTotal === null) {
@@ -199,6 +207,7 @@ Deno.serve(async (req: Request) => {
             explanation,
             actual_score: hs + "-" + as,
             actual_outcome: actual,
+            actual_source: actualSource,
             predicted_selection: p.selection,
             predicted_probability: Number(p.probability),
             market: p.market,

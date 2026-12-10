@@ -289,11 +289,12 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
               <div className="mc-analysis-markets">
                 <div className={predictionClass(report, "total_goals", "over_2_5")}><span>2,5 Gol Üst</span><b>%{report.probabilities?.over_2_5 ?? "—"}</b></div>
                 <div className={predictionClass(report, "total_goals", "under_2_5")}><span>2,5 Gol Alt</span><b>%{report.probabilities?.under_2_5 ?? "—"}</b></div>
-                <div className={predictionClass(report, "first_half_goal", "goal")}><span>İlk yarıda gol</span><b>%{report.probabilities?.first_half_goal ?? "—"}</b></div>
+                <div className={predictionClass(report, "first_half_goal", "goal")}><span>İlk yarı 0.5 Üst</span><b>%{report.probabilities?.first_half_goal ?? "—"}</b></div>
                 <div className={predictionClass(report, "first_half_goal", "no_goal")}><span>İlk yarı golsüz</span><b>%{report.probabilities?.first_half_no_goal ?? "—"}</b></div>
                 <div className={predictionClass(report, "btts", "yes")}><span>Karşılıklı gol</span><b>%{report.probabilities?.btts_yes ?? "—"}</b></div>
                 <div><span>Model gol beklentisi</span><b>{report.metrics?.expected_goals?.home ?? "—"} – {report.metrics?.expected_goals?.away ?? "—"}</b></div>
               </div>
+              {report.metrics?.first_half_model && <p className="mc-analysis-summary">İlk yarı modeli: {report.metrics.first_half_model.empirical_samples ?? 0} geçmiş devre verisi kullanıldı. {report.metrics?.probability_calibration?.calibrated_markets?.includes("first_half_goal") ? "İlk yarı olasılığı sonuçlarla kalibre edildi." : "İlk yarı yüzdesi henüz yeterli gerçek maç sonucu ile doğrulanmadı; model tahminidir."}</p>}
               <div className="mc-prediction-legend"><span><i className="won"/> Doğru tahmin</span><span><i className="lost"/> Yanlış tahmin</span><span><i/> Henüz sonuçlanmadı</span></div>
               <div className="mc-top-score">
                 <small>ANALİZİN EN OLASI TAM SKORU</small>
