@@ -64,6 +64,10 @@ export default function ModelPerformance({ isAdmin = false }) {
       };
       setBacktest({
         training_matches: 84, validation_matches: 36,
+        first_half_validation: {
+          available_samples: batches.reduce((sum, batch) => sum + Number(batch.first_half_validation?.available_samples || 0), 0),
+          minimum_samples_for_calibration: 100
+        },
         selection_status: "current_season_form",
         markets: {
           one_x_two: combine("v7", "one_x_two"),
@@ -184,7 +188,7 @@ export default function ModelPerformance({ isAdmin = false }) {
       {backtestError && <div className="mp-error"><AlertCircle size={15}/>{backtestError}</div>}
       {backtest && <><div className="mp-backtest-meta">{backtest.training_matches} eğitim maçı · {backtest.validation_matches} ayrı doğrulama maçı · mevcut sezonun son 10 maçı, son 3 maça daha fazla ağırlık · eski sezonlar başlangıç verisi · üç yıla kadar aynı lig geçmişi kullanıldı</div>
         <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th><th>Lig baz Brier</th></tr></thead><tbody>
-          {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
+          {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score],["İlk yarı 0.5 üst",backtest.markets.first_half_over_0_5,backtest.league_baseline.first_half_over_0_5]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
         </tbody></table></div>
         <div className="mp-backtest-meta">İlk yarı testi yalnızca doğrulanmış devre skoru bulunan maçları kullanır ({backtest.first_half_validation?.available_samples ?? 0} örnek). 100 örnekten azsa kalibrasyon yapılmaz. Lig baz çizgisi, her maçın başlama anından önceki aynı lig maçlarının zaman ağırlıklı gol dağılımını kullanır. Brier ve Log Loss değerleri düştükçe tahmin kalitesi artar.</div>
         {backtest.candidate_evaluations?.length > 0 && <div className="mp-reliability">
