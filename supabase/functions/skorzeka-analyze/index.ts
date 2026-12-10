@@ -262,6 +262,14 @@ Deno.serve(async (req: Request) => {
         .in("match_id", historyMatchIds)
     : { data: [], error: null };
   if (statsError) return json({ error: "Takım istatistikleri alınamadı: " + statsError.message }, 500);
+  // Team-only histories can have no halftime feed. Add same-league historical
+  // matches as a broader prior so the first-half share is not stuck at 45%.
+  const halftimeHistoryIds = [...new Set([...historyMatchIds, ...baselineRows.map((row: any) => row.id)])];
+  const { data: halftimeStatsRows, error: halftimeStatsError } = halftimeHistoryIds.length
+    ? await db.from("match_statistics").select("match_id,team_id,stats")
+        .in("match_id", halftimeHistoryIds).limit(5000)
+    : { data: [], error: null };
+  if (halftimeStatsError) return json({ error: "Lig devre istatistikleri alınamadı: " + halftimeStatsError.message }, 500);
   const summarizeStats = (teamId: string) => {
     const rows = (statsRows || []).filter((row: any) => row.team_id === teamId);
     const average = (key: string) => {
@@ -281,9 +289,9 @@ Deno.serve(async (req: Request) => {
   };
   const homeMatchStats = summarizeStats(match.home_team_id);
   const awayMatchStats = summarizeStats(match.away_team_id);
-  const historyById = new Map([...homeHistory, ...awayHistory].map((m: any) => [m.id, m]));
+  const historyById = new Map([...homeHistory, ...awayHistory, ...baselineRows].map((m: any) => [m.id, m]));
   const halftimeRowsByMatch = new Map<string, any[]>();
-  for (const row of statsRows || []) {
+  for (const row of halftimeStatsRows || []) {
     if (!halftimeRowsByMatch.has(row.match_id)) halftimeRowsByMatch.set(row.match_id, []);
     halftimeRowsByMatch.get(row.match_id)!.push(row);
   }
@@ -660,7 +668,7 @@ Deno.serve(async (req: Request) => {
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     data_coverage_details: dataCoverageDetails,
-    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, note: "İlk yarı gol oranı, iki takımın kayıtlı geçmiş maçlarındaki devre skorlarından tahmin edilir; yeterli veri yoksa %45 nötr öncül kullanılır." },
+    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, data_scope: "same_league_history", note: "İlk yarı gol oranı, iki takımın ve aynı ligdeki geçmiş maçların doğrulanmış devre skorlarından tahmin edilir; veri azsa %45 nötr öncüle doğru daraltılır." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
     model_note: "Current-Season Adaptive Dixon–Coles v7 Player Context Diagnostic: Premier League oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporlanır; aday oyuncu etkisi hesaplanır ancak geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar gol olasılıklarına uygulanmaz. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
