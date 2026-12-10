@@ -68,12 +68,14 @@ export default function ModelPerformance({ isAdmin = false }) {
         markets: {
           one_x_two: combine("v7", "one_x_two"),
           over_under_2_5: combine("v7", "over_under_2_5"),
-          both_teams_to_score: combine("v7", "both_teams_to_score")
+          both_teams_to_score: combine("v7", "both_teams_to_score"),
+          first_half_over_0_5: combine("v7", "first_half_over_0_5")
         },
         league_baseline: {
           one_x_two: combine("league_baseline", "one_x_two"),
           over_under_2_5: combine("league_baseline", "over_under_2_5"),
-          both_teams_to_score: combine("league_baseline", "both_teams_to_score")
+          both_teams_to_score: combine("league_baseline", "both_teams_to_score"),
+          first_half_over_0_5: combine("league_baseline", "first_half_over_0_5")
         },
         note: "120 maçlık kronolojik pencerenin son 36 maçı, her maçtan önceki aynı lig geçmişiyle ayrı ayrı test edildi. Sonuçlar küçük örneklemli ön kontroldür; 100+ doğrulama maçı oluşmadan kesin model başarısı sayılmaz."
       });
@@ -184,7 +186,7 @@ export default function ModelPerformance({ isAdmin = false }) {
         <div className="mp-table-wrap"><table className="mp-table"><thead><tr><th>Model pazarı</th><th>Örneklem</th><th>Doğruluk</th><th>Brier</th><th>Log Loss</th><th>Lig baz Brier</th></tr></thead><tbody>
           {[["Maç sonucu (1X2)",backtest.markets.one_x_two,backtest.league_baseline.one_x_two],["2,5 gol alt/üst",backtest.markets.over_under_2_5,backtest.league_baseline.over_under_2_5],["Karşılıklı gol",backtest.markets.both_teams_to_score,backtest.league_baseline.both_teams_to_score]].map(([name,item,baseline])=><tr key={name}><td>{name}</td><td>{item?.samples ?? "—"}</td><td>{item ? "%" + item.accuracy : "—"}</td><td>{item?.brier ?? "—"}</td><td>{item?.log_loss ?? "—"}</td><td>{baseline?.brier ?? "—"}</td></tr>)}
         </tbody></table></div>
-        <div className="mp-backtest-meta">Lig baz çizgisi, her maçın başlama anından önceki aynı lig maçlarının zaman ağırlıklı gol dağılımını kullanır. Brier ve Log Loss değerleri düştükçe tahmin kalitesi artar.</div>
+        <div className="mp-backtest-meta">İlk yarı testi yalnızca doğrulanmış devre skoru bulunan maçları kullanır ({backtest.first_half_validation?.available_samples ?? 0} örnek). 100 örnekten azsa kalibrasyon yapılmaz. Lig baz çizgisi, her maçın başlama anından önceki aynı lig maçlarının zaman ağırlıklı gol dağılımını kullanır. Brier ve Log Loss değerleri düştükçe tahmin kalitesi artar.</div>
         {backtest.candidate_evaluations?.length > 0 && <div className="mp-reliability">
           <b>Otomatik ağırlık seçimi · sonraki dönem doğrulaması</b>
           <small>Her maç yalnızca başlama anından önceki aynı lig geçmişiyle değerlendirilir. Modelin hücum ve savunma puanları, lig ortalamasına göre daraltılır.</small>
