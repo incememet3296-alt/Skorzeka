@@ -26,7 +26,7 @@ const getCurrentWeekRange = (base = new Date()) => {
 const isFinishedMatch = match => ["finished", "completed", "ended", "ft"].includes(String(match.status || "").toLowerCase());
 const predictionClass = (report, market, selection) => {
   const result = report?.prediction_results?.[market + "|" + selection];
-  return result === "won" ? "mc-prediction-outcome won" : result === "lost" ? "mc-prediction-outcome lost" : "";
+  return result === "won" ? "mc-prediction-outcome won" : result === "lost" ? "mc-prediction-outcome lost" : result === "void" ? "mc-prediction-outcome unavailable" : "";
 };
 
 export default function MatchCenter({ isAdmin, mode = "matches" }) {
@@ -97,7 +97,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const leagueRows = leaguePages.flatMap(page => page.data || []);
     const analysisRows = analysisPages.flatMap(page => page.data || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     const analysisIds = [...new Set(analysisRows.map(run => run.id))];
-    const predictionPages = await Promise.all(chunks(analysisIds).map(ids => supabase.from("predictions").select("analysis_run_id,market,selection,result").in("analysis_run_id", ids)));
+    const predictionPages = await Promise.all(chunks(analysisIds).map(ids => supabase.from("predictions").select("analysis_run_id,market,selection,result,review_details").in("analysis_run_id", ids)));
     const predictionError = predictionPages.find(page => page.error)?.error;
     if (predictionError) throw predictionError;
     const predictionRows = predictionPages.flatMap(page => page.data || []);
@@ -105,16 +105,21 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
     const teams = new Map(teamRows.map(t => [t.id, t]));
     const leagues = new Map(leagueRows.map(l => [l.id, l]));
     const settledByAnalysis = {};
+    const firstHalfReviewByAnalysis = {};
     for (const prediction of predictionRows) {
       if (!settledByAnalysis[prediction.analysis_run_id]) settledByAnalysis[prediction.analysis_run_id] = {};
       settledByAnalysis[prediction.analysis_run_id][prediction.market + "|" + prediction.selection] = prediction.result;
+      if (prediction.market === "first_half_goal" && prediction.review_details?.actual_outcome !== null && prediction.review_details?.actual_outcome !== undefined) {
+        firstHalfReviewByAnalysis[prediction.analysis_run_id] = prediction.review_details;
+      }
     }
     const latestReports = {};
     for (const run of analysisRows) {
       if (!latestReports[run.match_id]) latestReports[run.match_id] = {
         analysis_id: run.id, probabilities: run.probabilities, metrics: publicAnalysisMetrics(run.metrics),
         confidence: Number(run.confidence), summary: run.summary, created_at: run.created_at, model_name: run.model_name,
-        prediction_results: settledByAnalysis[run.id] || {}
+        prediction_results: settledByAnalysis[run.id] || {},
+        first_half_review: firstHalfReviewByAnalysis[run.id] || null
       };
     }
     setReports(latestReports);
@@ -289,13 +294,13 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
               <div className="mc-analysis-markets">
                 <div className={predictionClass(report, "total_goals", "over_2_5")}><span>2,5 Gol Üst</span><b>%{report.probabilities?.over_2_5 ?? "—"}</b></div>
                 <div className={predictionClass(report, "total_goals", "under_2_5")}><span>2,5 Gol Alt</span><b>%{report.probabilities?.under_2_5 ?? "—"}</b></div>
-                <div className={predictionClass(report, "first_half_goal", "goal")}><span>İlk yarı 0.5 Üst</span><b>{report.probabilities?.first_half_goal == null ? "Veri yetersiz" : `%${report.probabilities.first_half_goal}`}</b></div>
-                <div className={predictionClass(report, "first_half_goal", "no_goal")}><span>İlk yarı golsüz</span><b>{report.probabilities?.first_half_no_goal == null ? "Veri yetersiz" : `%${report.probabilities.first_half_no_goal}`}</b></div>
+                <div className={predictionClass(report, "first_half_goal", "goal")}><span>İlk yarı 0.5 Üst</span><b>{report.probabilities?.first_half_goal == null ? "Veri yetersiz" : `%${report.probabilities.first_half_goal}`}</b><small>{report.first_half_review ? `Gerçek ilk yarı: ${report.first_half_review.actual_outcome} gol · ${report.prediction_results?.["first_half_goal|goal"] === "won" ? "Doğru" : "Yanlış"}` : report.prediction_results?.["first_half_goal|goal"] === "void" ? "İlk yarı verisi bulunamadı" : "Henüz sonuçlanmadı"}</small></div>
+                <div className={predictionClass(report, "first_half_goal", "no_goal")}><span>İlk yarı golsüz</span><b>{report.probabilities?.first_half_no_goal == null ? "Veri yetersiz" : `%${report.probabilities.first_half_no_goal}`}</b><small>{report.first_half_review ? `Gerçek ilk yarı: ${report.first_half_review.actual_outcome} gol · ${report.prediction_results?.["first_half_goal|no_goal"] === "won" ? "Doğru" : "Yanlış"}` : report.prediction_results?.["first_half_goal|no_goal"] === "void" ? "İlk yarı verisi bulunamadı" : "Henüz sonuçlanmadı"}</small></div>
                 <div className={predictionClass(report, "btts", "yes")}><span>Karşılıklı gol</span><b>%{report.probabilities?.btts_yes ?? "—"}</b></div>
                 <div><span>Model gol beklentisi</span><b>{report.metrics?.expected_goals?.home ?? "—"} – {report.metrics?.expected_goals?.away ?? "—"}</b></div>
               </div>
               {report.metrics?.first_half_model && <p className="mc-analysis-summary">İlk yarı modeli: {report.metrics.first_half_model.empirical_samples ?? 0} geçmiş devre verisi kullanıldı. {(report.metrics?.first_half_model?.empirical_samples ?? 0) > 0 ? "İlk yarı tahmini yalnızca 2026/2027 sezonunun doğrulanmış devre skorlarından hesaplandı." : "Bu sezon için doğrulanmış devre skoru bulunmadığından yüzde gösterilmiyor."}</p>}
-              <div className="mc-prediction-legend"><span><i className="won"/> Doğru tahmin</span><span><i className="lost"/> Yanlış tahmin</span><span><i/> Henüz sonuçlanmadı</span></div>
+              <div className="mc-prediction-legend"><span><i className="won"/> Doğru tahmin</span><span><i className="lost"/> Yanlış tahmin</span><span><i/> Henüz sonuçlanmadı</span><span><i className="unavailable"/> İlk yarı verisi yok</span></div>
               <div className="mc-top-score">
                 <small>ANALİZİN EN OLASI TAM SKORU</small>
                 <strong>{report.metrics?.top_scores?.[0]?.score?.replace("-", " – ") || "—"}</strong>
