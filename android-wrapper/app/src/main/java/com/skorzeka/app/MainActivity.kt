@@ -3,16 +3,17 @@ package com.skorzeka.app
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
+import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var assetLoader: WebViewAssetLoader
 
     inner class SkorzeBridge {
         @JavascriptInterface
@@ -21,11 +22,7 @@ class MainActivity : Activity() {
                 try {
                     startActivity(Intent(this@MainActivity, NesineActivity::class.java))
                 } catch (error: Exception) {
-                    android.widget.Toast.makeText(
-                        this@MainActivity,
-                        "Nesine açılamadı: " + (error.message ?: "Bilinmeyen hata"),
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
+                    android.widget.Toast.makeText(this@MainActivity, "Nesine açılamadı: " + (error.message ?: "Bilinmeyen hata"), android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -36,11 +33,7 @@ class MainActivity : Activity() {
                 try {
                     startActivity(Intent(this@MainActivity, MatchSourceActivity::class.java).putExtra("source", source))
                 } catch (error: Exception) {
-                    android.widget.Toast.makeText(
-                        this@MainActivity,
-                        "Kaynak açılamadı: " + (error.message ?: "Bilinmeyen hata"),
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
+                    android.widget.Toast.makeText(this@MainActivity, "Kaynak açılamadı: " + (error.message ?: "Bilinmeyen hata"), android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -50,10 +43,16 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(8, 17, 31)
         window.navigationBarColor = android.graphics.Color.rgb(8, 17, 31)
+
+        assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.rgb(8, 17, 31))
         }
+
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -65,35 +64,41 @@ class MainActivity : Activity() {
             settings.allowContentAccess = false
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
-                private fun isSkorzeHost(url: String?): Boolean {
-                    return try {
-                        val host = android.net.Uri.parse(url).host?.lowercase()
-                        host in setOf(
-                            "skorzeka-one.vercel.app",
-                            "skorzeka-incememet3296-alts-projects.vercel.app",
-                            "skorzeka-git-main-incememet3296-alts-projects.vercel.app",
-                            "skorzeka-fc5mefrvc-incememet3296-alts-projects.vercel.app"
-                        )
-                    } catch (_: Exception) { false }
-                }
+                private fun isLocalApp(url: android.net.Uri?): Boolean =
+                    url?.scheme == "https" && url.host == "appassets.androidplatform.net"
+
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?) =
+                    request?.url?.let { assetLoader.shouldInterceptRequest(it) }
+
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    if (isSkorzeHost(url)) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
+                    if (isLocalApp(android.net.Uri.parse(url))) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
                     else view?.removeJavascriptInterface("SkorzeAndroid")
                 }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (isSkorzeHost(url)) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
+                    if (isLocalApp(android.net.Uri.parse(url))) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
                 }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
-                    return uri.scheme != "https" && uri.scheme != "http"
+                    if (isLocalApp(uri)) return false
+                    if (uri.scheme == "https" || uri.scheme == "http") {
+                        try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
+                        return true
+                    }
+                    return true
                 }
             }
         }
-        // Köprü, ilk sayfa yüklenirken de hazır olsun; butona erken basıldığında kaybolmasın.
+
         webView.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        if (savedInstanceState == null) webView.loadUrl("https://skorzeka-incememet3296-alts-projects.vercel.app") else webView.restoreState(savedInstanceState)
+        if (savedInstanceState == null) {
+            webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+        } else {
+            webView.restoreState(savedInstanceState)
+        }
     }
 
     override fun onResume() {
