@@ -316,6 +316,23 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                   </div>
                 )}</div>
                 <small className="mc-score-grid-note">Olasılıklar aynı skor dağılımından hesaplanır; toplam skor olasılıkları yaklaşık %100'dür. En yüksek olasılıklı skor kesin sonuç anlamına gelmez.</small>
+                <div className="mc-score-matrix-wrap">
+                  <b>0–4 GOL TAM SKOR MATRİSİ</b>
+                  <div className="mc-score-matrix" role="table" aria-label="Ev sahibi ve deplasman gol sayılarına göre tam skor olasılıkları">
+                    <div className="mc-score-matrix-corner">EV\DEP</div>
+                    {Array.from({ length: 5 }, (_, ag) => <div className="mc-score-matrix-head" key={"h" + ag}>{ag}</div>)}
+                    {Array.from({ length: 5 }, (_, hg) => <React.Fragment key={"r" + hg}>
+                      <div className="mc-score-matrix-head">{hg}</div>
+                      {Array.from({ length: 5 }, (_, ag) => {
+                        const cell = report.metrics.score_probabilities.find(item => item.score === hg + "-" + ag);
+                        return <div className={"mc-score-matrix-cell" + (hg === ag ? " draw" : "")} key={hg + "-" + ag}>
+                          <b>{cell ? cell.probability.toFixed(1) : "—"}%</b>
+                        </div>;
+                      })}
+                    </React.Fragment>)}
+                  </div>
+                  <small className="mc-score-grid-note">Satır ev sahibi golünü, sütun deplasman golünü gösterir. Örneğin 3. satır / 2. sütun 2–1 skorudur.</small>
+                </div>
               </section>}
               {report.summary && <p className="mc-analysis-summary">{report.summary}</p>}
             </>}
