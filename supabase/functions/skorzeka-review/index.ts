@@ -61,7 +61,7 @@ Deno.serve(async (req: Request) => {
 
     const matchIds = [...new Set((pending || []).map((p: any) => p.match_id))];
     let matches: any[] = [];
-    for (const batch of chunks(matchIds, 500)) {
+    for (const batch of chunks(matchIds, 100)) {
       const { data, error } = await db.from("matches")
         .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score")
         .in("id", batch).eq("status", "finished")
@@ -76,14 +76,19 @@ Deno.serve(async (req: Request) => {
     const teamIds = [...new Set(matches.flatMap((m: any) => [m.home_team_id, m.away_team_id]))];
     const analysisIds = [...new Set(candidates.map((p: any) => p.analysis_run_id).filter(Boolean))];
 
+    const leagueIds = [...new Set(matches.map((m: any) => m.league_id).filter(Boolean))];
+    const fetchChunked = async (ids: string[], fetchBatch: (batch: string[]) => Promise<any>) => {
+      const results = await Promise.all(chunks(ids, 100).map(fetchBatch));
+      const failed = results.find((result: any) => result.error);
+      if (failed) return { data: null, error: failed.error };
+      return { data: results.flatMap((result: any) => result.data || []), error: null };
+    };
     const [statsResult, eventsResult, analysisResult, teamResult, leagueResult] = await Promise.all([
-      candidateMatchIds.length ? db.from("match_statistics").select("match_id,team_id,stats").in("match_id", candidateMatchIds) : Promise.resolve({ data: [], error: null }),
-      candidateMatchIds.length ? db.from("match_events").select("match_id,event_type,minute,details").in("match_id", candidateMatchIds).eq("event_type", "goal") : Promise.resolve({ data: [], error: null }),
-      analysisIds.length ? db.from("analysis_runs").select("id,model_name,metrics").in("id", analysisIds) : Promise.resolve({ data: [], error: null }),
-      teamIds.length ? db.from("teams").select("id,name").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
-      [...new Set(matches.map((m: any) => m.league_id).filter(Boolean))].length
-        ? db.from("leagues").select("id,name").in("id", [...new Set(matches.map((m: any) => m.league_id).filter(Boolean))])
-        : Promise.resolve({ data: [], error: null })
+      fetchChunked(candidateMatchIds, (batch) => db.from("match_statistics").select("match_id,team_id,stats").in("match_id", batch)),
+      fetchChunked(candidateMatchIds, (batch) => db.from("match_events").select("match_id,event_type,minute,details").in("match_id", batch).eq("event_type", "goal")),
+      fetchChunked(analysisIds, (batch) => db.from("analysis_runs").select("id,model_name,metrics").in("id", batch)),
+      fetchChunked(teamIds, (batch) => db.from("teams").select("id,name").in("id", batch)),
+      fetchChunked(leagueIds, (batch) => db.from("leagues").select("id,name").in("id", batch))
     ]);
     if (statsResult.error) throw new Error("Maç istatistikleri okunamadı: " + statsResult.error.message);
     if (eventsResult.error) throw new Error("Gol olayları okunamadı: " + eventsResult.error.message);
