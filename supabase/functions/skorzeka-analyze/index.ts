@@ -11,6 +11,18 @@ const MODEL_NAME = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Cont
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const chunks = <T,>(items: T[], size: number) => {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+};
+async function fetchChunkedRows(ids: string[], fetchBatch: (batch: string[]) => Promise<any>) {
+  const batches = chunks(ids, 100);
+  const results = await Promise.all(batches.map(fetchBatch));
+  const failed = results.find((result: any) => result.error);
+  if (failed) return { data: null, error: failed.error };
+  return { data: results.flatMap((result: any) => result.data || []), error: null };
+}
 const norm = (value: string) => String(value || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 function poisson(lambda: number, k: number): number {
@@ -257,19 +269,17 @@ Deno.serve(async (req: Request) => {
   const homeVenueHistory = homeHistory.filter(m => m.home_team_id === match.home_team_id);
   const awayVenueHistory = awayHistory.filter(m => m.away_team_id === match.away_team_id);
   const historyMatchIds = [...new Set([...homeHistory, ...awayHistory].map(m => m.id))];
-  const { data: statsRows, error: statsError } = historyMatchIds.length
-    ? await db.from("match_statistics").select("match_id,team_id,stats")
-        .in("match_id", historyMatchIds)
-    : { data: [], error: null };
-  if (statsError) return json({ error: "Takım istatistikleri alınamadı: " + statsError.message }, 500);
+  const statsResult = await fetchChunkedRows(historyMatchIds, (batch) =>
+    db.from("match_statistics").select("match_id,team_id,stats").in("match_id", batch));
+  const statsRows = statsResult.data;
+  if (statsResult.error) return json({ error: "Takım istatistikleri alınamadı: " + statsResult.error.message }, 500);
   // Team-only histories can have no halftime feed. Add same-league historical
-  // matches as a broader prior so the first-half share is not stuck at 45%.
+  // matches as a broader prior. Keep each request small to avoid oversized HTTP headers.
   const halftimeHistoryIds = [...new Set([...historyMatchIds, ...baselineRows.map((row: any) => row.id)])];
-  const { data: halftimeStatsRows, error: halftimeStatsError } = halftimeHistoryIds.length
-    ? await db.from("match_statistics").select("match_id,team_id,stats")
-        .in("match_id", halftimeHistoryIds).limit(5000)
-    : { data: [], error: null };
-  if (halftimeStatsError) return json({ error: "Lig devre istatistikleri alınamadı: " + halftimeStatsError.message }, 500);
+  const halftimeStatsResult = await fetchChunkedRows(halftimeHistoryIds, (batch) =>
+    db.from("match_statistics").select("match_id,team_id,stats").in("match_id", batch));
+  const halftimeStatsRows = halftimeStatsResult.data;
+  if (halftimeStatsResult.error) return json({ error: "Lig devre istatistikleri alınamadı: " + halftimeStatsResult.error.message }, 500);
   const summarizeStats = (teamId: string) => {
     const rows = (statsRows || []).filter((row: any) => row.team_id === teamId);
     const average = (key: string) => {
