@@ -6,13 +6,9 @@ on:
     paths:
       - "android-wrapper/**"
       - ".github/workflows/android-apk.yml"
-      - "src/components/MatchCenter.jsx"
-      - "src/components/match-center.css"
-      - "src/components/LiveCenter.jsx"
-      - "src/components/live-center.css"
-      - "src/components/PostMatchReview.jsx"
-      - "src/components/post-match-review.css"
-      - "src/App.jsx"
+      - "src/**"
+      - "index.html"
+      - "vite.config.js"
       - "package.json"
   workflow_dispatch:
 
@@ -25,6 +21,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build bundled SKORZE AI web interface
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          mkdir -p android-wrapper/app/src/main/assets
+          cp -R dist/. android-wrapper/app/src/main/assets/
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -53,7 +61,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skorzeka-android-apk
+          name: skorze-ai-android-apk
           path: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -64,9 +72,9 @@ jobs:
           tag_name: apk-v${{ steps.app-version.outputs.version }}-build${{ github.run_number }}
           name: SKORZE AI Android APK v${{ steps.app-version.outputs.version }} (build ${{ github.run_number }})
           body: |
-            SKORZE AI Android WebView APK.
+            SKORZE AI Android APK with the web interface bundled inside the app.
             App version: ${{ steps.app-version.outputs.version }}.
             Build number: ${{ github.run_number }}.
-            This is a sideload/test build signed with a temporary runner-generated debug key. It is not a Google Play production release. Uninstall an older test build before installing a newer one.
+            This test build is signed with a temporary runner-generated debug key.
           files: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
           generate_release_notes: false
