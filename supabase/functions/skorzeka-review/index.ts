@@ -62,7 +62,7 @@ Deno.serve(async (req: Request) => {
       if (error) throw new Error("Tamamlanan maçlar alınamadı: " + error.message);
       matches.push(...(data || []).filter((m: any) => {
         const season = String(m.leagues?.season || "");
-        const match = season.match(/(20\\d{2})/);
+        const match = season.match(/(20\d{2})/);
         const year = match ? Number(match[1]) : new Date(m.kickoff_at).getUTCFullYear();
         const split = season.includes("/");
         const start = Date.UTC(year, split ? 6 : 0, 1);
@@ -282,7 +282,7 @@ Deno.serve(async (req: Request) => {
     const latestByFixture = new Map<string, any>();
     for (const row of settledRows || []) {
       const season = String(row.matches?.leagues?.season || "");
-      const seasonMatch = season.match(/(20\\d{2})/);
+      const seasonMatch = season.match(/(20\d{2})/);
       const seasonYear = seasonMatch ? Number(seasonMatch[1]) : new Date(row.matches?.kickoff_at).getUTCFullYear();
       const splitSeason = season.includes("/");
       const seasonStart = Date.UTC(seasonYear, splitSeason ? 6 : 0, 1);
