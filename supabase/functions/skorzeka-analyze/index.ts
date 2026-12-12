@@ -627,7 +627,7 @@ Deno.serve(async (req: Request) => {
   // v7 calibration is isolated from all earlier model versions.
   const { data: calibrationRows, error: calibrationError } = await db.from("model_learning_snapshots")
     .select("market,selection,calibration_multiplier,sample_count,snapshot_date")
-    .eq("model_name", modelName).gt("sample_count", 0).order("snapshot_date", { ascending: false });
+    .eq("model_name", modelName).gt("sample_count", 0).gte("snapshot_date", "2026-07-01").order("snapshot_date", { ascending: false });
   const calibrationMap = new Map<string, number>();
   for (const row of calibrationRows || []) {
     const key = String(row.market) + "|" + String(row.selection);
@@ -672,7 +672,7 @@ Deno.serve(async (req: Request) => {
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
     model_learning: { runtime: runtimeConfig, parameter_source: learnedConfig ? "chronological_holdout_selected" : "safe_defaults" },
-    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Sağlayıcı xG verisi değil; son üç yıla kadar aynı ligdeki maçlardan 210 günlük zaman ağırlığıyla öğrenilmiş hücum/savunma gücü ve lig gol ortalaması." },
+    expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Sağlayıcı xG verisi değil; yalnızca hedef 2026/27 sezonundaki takım maçları ve aynı sezonun lig gol ortalamasından öğrenilmiş hücum/savunma gücü." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     current_season_form: {
       home: homeSeasonForm, away: awaySeasonForm,
