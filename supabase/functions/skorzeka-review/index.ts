@@ -51,8 +51,7 @@ Deno.serve(async (req: Request) => {
     // fixtures. This avoids scanning tens of thousands of predictions for upcoming games.
     const matches: any[] = [];
     const matchPageSize = 500;
-    // Calibration and review are limited to the active 2026/27 campaign.
-    const cutoff = "2026-07-01T00:00:00.000Z";
+    // Review matches are filtered against each league's own active season window.
     for (let offset = 0; offset < 20000; offset += matchPageSize) {
       const { data, error } = await db.from("matches")
         .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,leagues!inner(season)")
@@ -263,8 +262,7 @@ Deno.serve(async (req: Request) => {
 
     const settledRows: any[] = [];
     const settledPageSize = 1000;
-    // A rolling six-month window is sufficient for current-season calibration and
-    // keeps the evaluator below the Edge Function worker resource ceiling.
+    // Restrict calibration to the target season window of each prediction's league.
     for (let offset = 0; offset < 10000; offset += settledPageSize) {
       const { data, error } = await db.from("predictions")
         .select("match_id,market,selection,probability,result,created_at,analysis_runs!inner(model_name),matches!inner(kickoff_at,leagues!inner(season))")
