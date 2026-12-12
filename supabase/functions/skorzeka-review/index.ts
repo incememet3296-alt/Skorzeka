@@ -51,16 +51,25 @@ Deno.serve(async (req: Request) => {
     // fixtures. This avoids scanning tens of thousands of predictions for upcoming games.
     const matches: any[] = [];
     const matchPageSize = 500;
-    const cutoff = new Date(Date.now() - 180 * 86400000).toISOString();
+    // Review matches are filtered against each league's own active season window.
     for (let offset = 0; offset < 20000; offset += matchPageSize) {
       const { data, error } = await db.from("matches")
-        .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score")
-        .eq("status", "finished").gte("kickoff_at", cutoff)
+        .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score,leagues!inner(season)")
+        .eq("status", "finished").gte("kickoff_at", "2026-01-01T00:00:00.000Z")
         .not("home_score", "is", null).not("away_score", "is", null)
         .order("kickoff_at", { ascending: false })
         .range(offset, offset + matchPageSize - 1);
       if (error) throw new Error("Tamamlanan maçlar alınamadı: " + error.message);
-      matches.push(...(data || []));
+      matches.push(...(data || []).filter((m: any) => {
+        const season = String(m.leagues?.season || "");
+        const match = season.match(/(20\d{2})/);
+        const year = match ? Number(match[1]) : new Date(m.kickoff_at).getUTCFullYear();
+        const split = season.includes("/");
+        const start = Date.UTC(year, split ? 6 : 0, 1);
+        const end = Date.UTC(split ? year + 1 : year, split ? 6 : 0, 1);
+        const kickoff = Date.parse(m.kickoff_at);
+        return Number.isFinite(kickoff) && kickoff >= start && kickoff < end;
+      }));
       if (!data || data.length < matchPageSize) break;
     }
 
@@ -253,14 +262,13 @@ Deno.serve(async (req: Request) => {
 
     const settledRows: any[] = [];
     const settledPageSize = 1000;
-    // A rolling six-month window is sufficient for current-season calibration and
-    // keeps the evaluator below the Edge Function worker resource ceiling.
+    // Restrict calibration to the target season window of each prediction's league.
     for (let offset = 0; offset < 10000; offset += settledPageSize) {
       const { data, error } = await db.from("predictions")
-        .select("match_id,market,selection,probability,result,created_at,analysis_runs!inner(model_name)")
+        .select("match_id,market,selection,probability,result,created_at,analysis_runs!inner(model_name),matches!inner(kickoff_at,leagues!inner(season))")
         .eq("analysis_runs.model_name", MODEL_NAMES[4])
         .in("result", ["won", "lost"])
-        .gte("created_at", cutoff)
+        .gte("created_at", "2026-01-01T00:00:00.000Z")
         .order("created_at", { ascending: false })
         .range(offset, offset + settledPageSize - 1);
       if (error) throw new Error("V7 model öğrenme verileri okunamadı: " + error.message);
@@ -273,6 +281,14 @@ Deno.serve(async (req: Request) => {
     // Keep only the latest pre-match prediction for each model/match/market/selection.
     const latestByFixture = new Map<string, any>();
     for (const row of settledRows || []) {
+      const season = String(row.matches?.leagues?.season || "");
+      const seasonMatch = season.match(/(20\d{2})/);
+      const seasonYear = seasonMatch ? Number(seasonMatch[1]) : new Date(row.matches?.kickoff_at).getUTCFullYear();
+      const splitSeason = season.includes("/");
+      const seasonStart = Date.UTC(seasonYear, splitSeason ? 6 : 0, 1);
+      const seasonEnd = Date.UTC(splitSeason ? seasonYear + 1 : seasonYear, splitSeason ? 6 : 0, 1);
+      const kickoff = Date.parse(row.matches?.kickoff_at || "");
+      if (!Number.isFinite(kickoff) || kickoff < seasonStart || kickoff >= seasonEnd) continue;
       const modelName = row.analysis_runs?.model_name;
       if (!modelName || !row.match_id) continue;
       const fixtureKey = modelName + "|" + row.match_id + "|" + row.market + "|" + row.selection;
@@ -303,24 +319,29 @@ Deno.serve(async (req: Request) => {
         const p = Math.max(0.000001, Math.min(0.999999, Number(row.probability) / 100));
         return sum - Math.log(row.result === "won" ? p : 1 - p);
       }, 0) / sampleCount;
-      const multiplier = sampleCount >= 100 && averageProbability > 0
-        ? Math.max(0.85, Math.min(1.15, observedRate / averageProbability)) : 1;
+      // Use every available independent result with Bayesian shrinkage toward
+      // the model's own mean probability. Small samples adjust gently; no 100-game gate.
+      const priorWeight = 12;
+      const smoothedObservedRate = (observedRate * sampleCount + averageProbability * priorWeight) / (sampleCount + priorWeight);
+      const rawRatio = averageProbability > 0 ? smoothedObservedRate / averageProbability : 1;
+      const sampleInfluence = sampleCount / (sampleCount + priorWeight);
+      const multiplier = averageProbability > 0
+        ? Math.max(0.90, Math.min(1.10, 1 + (rawRatio - 1) * sampleInfluence)) : 1;
       snapshots.push({
         model_name: modelName, snapshot_date: snapshotDate, market, selection,
         sample_count: sampleCount,
         average_probability: Number(averageProbability.toFixed(5)),
         observed_rate: Number(observedRate.toFixed(5)),
         calibration_multiplier: Number(multiplier.toFixed(5)),
-        status: sampleCount >= 100 ? "calibrated" : "collecting",
+        status: sampleCount > 0 ? "adaptive" : "collecting",
         details: {
-          minimum_sample_required: 100,
+          minimum_sample_required: 1,
+          prior_weight: priorWeight,
           settled_predictions: sampleCount,
           brier_score: Number(brier.toFixed(6)),
           log_loss: Number(logLoss.toFixed(6)),
           calibration_gap: Number((observedRate - averageProbability).toFixed(5)),
-          explanation: sampleCount >= 100
-            ? "Bu seçim için yeterli örneklem oluştu; sınırlı olasılık kalibrasyonu kullanılabilir."
-            : "Olasılık değiştirilmedi. En az 100 sonuçlanmış tahmin bekleniyor."
+          explanation: "Mevcut 2026/27 sezon sonuçları, küçük örneklem etkisini azaltan Bayesçi yumuşatma ile kullanıldı."
         },
         evaluated_at: new Date().toISOString()
       });
@@ -339,8 +360,9 @@ Deno.serve(async (req: Request) => {
         predictions_settled: settled,
         skipped_first_half_without_halftime_stats: skippedFirstHalfWithoutStats,
         model_learning_snapshots: snapshots.length,
-        minimum_calibration_sample: 100,
-        calibration_policy: "Aynı model sürümünde her pazar/seçim için en az 100 sonuçlanmış tahmin olmadan olasılık ağırlıkları değiştirilmez."
+        minimum_calibration_sample: 1,
+        calibration_method: "current-season-only Bayesian shrinkage; no 100-result threshold",
+        calibration_policy: "Yalnızca her ligin mevcut sezonundaki sonuçlanmış maçlar kullanılır; 100 sonuç eşiği yoktur, küçük örneklem Bayesçi yumuşatma ile dengelenir."
       },
       error_message: null
     }).eq("id", run.id);
@@ -348,8 +370,8 @@ Deno.serve(async (req: Request) => {
     return json({
       ok: true, finished_matches_checked: matches.length, pending_predictions_checked: (pending || []).length,
       predictions_settled: settled, skipped_first_half_without_halftime_stats: skippedFirstHalfWithoutStats,
-      learning_snapshots_saved: snapshots.length, minimum_calibration_sample: 100,
-      message: settled + " tahmin sonucu değerlendirildi; yetersiz örneklemde model olasılıkları değiştirilmedi."
+      learning_snapshots_saved: snapshots.length, minimum_calibration_sample: 1,
+      message: settled + " tahmin sonucu değerlendirildi; mevcut sezon verileri küçük örneklem etkisini azaltan yumuşatma ile kullanıldı."
     });
   } catch (error) {
     await db.from("data_sync_runs").update({
