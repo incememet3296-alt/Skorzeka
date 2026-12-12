@@ -371,7 +371,7 @@ Deno.serve(async (req: Request) => {
       ok: true, finished_matches_checked: matches.length, pending_predictions_checked: (pending || []).length,
       predictions_settled: settled, skipped_first_half_without_halftime_stats: skippedFirstHalfWithoutStats,
       learning_snapshots_saved: snapshots.length, minimum_calibration_sample: 1,
-      message: settled + " tahmin sonucu değerlendirildi; yetersiz örneklemde model olasılıkları değiştirilmedi."
+      message: settled + " tahmin sonucu değerlendirildi; mevcut sezon verileri küçük örneklem etkisini azaltan yumuşatma ile kullanıldı."
     });
   } catch (error) {
     await db.from("data_sync_runs").update({
