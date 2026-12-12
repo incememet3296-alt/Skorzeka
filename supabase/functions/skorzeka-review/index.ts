@@ -47,52 +47,72 @@ Deno.serve(async (req: Request) => {
   if (runError || !run) return json({ error: "Tahmin değerlendirme kaydı açılamadı: " + (runError?.message || "unknown") }, 500);
 
   try {
-    const pending: any[] = [];
-    const pendingPageSize = 1000;
-    for (let offset = 0; offset < 50000; offset += pendingPageSize) {
-      const { data, error } = await db.from("predictions")
-        .select("id,match_id,analysis_run_id,market,selection,probability")
-        .is("result", null).order("created_at", { ascending: true })
-        .range(offset, offset + pendingPageSize - 1);
-      if (error) throw new Error("Bekleyen tahminler alınamadı: " + error.message);
-      pending.push(...(data || []));
-      if (!data || data.length < pendingPageSize) break;
-    }
-
-    const matchIds = [...new Set((pending || []).map((p: any) => p.match_id))];
-    let matches: any[] = [];
-    for (const batch of chunks(matchIds, 500)) {
+    // Start from completed fixtures, then load only pending predictions for those
+    // fixtures. This avoids scanning tens of thousands of predictions for upcoming games.
+    const matches: any[] = [];
+    const matchPageSize = 500;
+    const cutoff = new Date(Date.now() - 180 * 86400000).toISOString();
+    for (let offset = 0; offset < 20000; offset += matchPageSize) {
       const { data, error } = await db.from("matches")
         .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score")
-        .in("id", batch).eq("status", "finished")
-        .not("home_score", "is", null).not("away_score", "is", null);
+        .eq("status", "finished").gte("kickoff_at", cutoff)
+        .not("home_score", "is", null).not("away_score", "is", null)
+        .order("kickoff_at", { ascending: false })
+        .range(offset, offset + matchPageSize - 1);
       if (error) throw new Error("Tamamlanan maçlar alınamadı: " + error.message);
       matches.push(...(data || []));
+      if (!data || data.length < matchPageSize) break;
     }
 
-    const finishedIds = new Set(matches.map((m: any) => m.id));
-    const candidates = (pending || []).filter((p: any) => finishedIds.has(p.match_id));
+    const matchIds = [...new Set(matches.map((m: any) => m.id))];
+    const pending: any[] = [];
+    const pendingPageSize = 1000;
+    for (const matchBatch of chunks(matchIds, 10)) {
+      for (let offset = 0; offset < 20000; offset += pendingPageSize) {
+        const { data, error } = await db.from("predictions")
+          .select("id,match_id,analysis_run_id,market,selection,probability,created_at,analysis_runs!inner(id,model_name,metrics)")
+          .is("result", null).in("match_id", matchBatch)
+          .order("created_at", { ascending: true })
+          .range(offset, offset + pendingPageSize - 1);
+        if (error) throw new Error("Tamamlanan maçların bekleyen tahminleri alınamadı: " + error.message);
+        pending.push(...(data || []));
+        if (!data || data.length < pendingPageSize) break;
+      }
+    }
+
+    // Repeated analyses of one fixture are not independent learning samples.
+    // Score only the newest pending prediction for each model/fixture/market/selection.
+    const latestPending = new Map<string, any>();
+    for (const prediction of pending) {
+      const linked = Array.isArray(prediction.analysis_runs) ? prediction.analysis_runs[0] : prediction.analysis_runs;
+      const key = [prediction.match_id, linked?.model_name || "unknown", prediction.market, prediction.selection].join("|");
+      const previous = latestPending.get(key);
+      if (!previous || new Date(prediction.created_at).getTime() > new Date(previous.created_at).getTime()) {
+        latestPending.set(key, prediction);
+      }
+    }
+    const candidates = [...latestPending.values()];
     const candidateMatchIds = [...new Set(candidates.map((p: any) => p.match_id))];
     const teamIds = [...new Set(matches.flatMap((m: any) => [m.home_team_id, m.away_team_id]))];
-    const analysisIds = [...new Set(candidates.map((p: any) => p.analysis_run_id).filter(Boolean))];
-
-    const [statsResult, eventsResult, analysisResult, teamResult, leagueResult] = await Promise.all([
-      candidateMatchIds.length ? db.from("match_statistics").select("match_id,team_id,stats").in("match_id", candidateMatchIds) : Promise.resolve({ data: [], error: null }),
-      candidateMatchIds.length ? db.from("match_events").select("match_id,event_type,minute,details").in("match_id", candidateMatchIds).eq("event_type", "goal") : Promise.resolve({ data: [], error: null }),
-      analysisIds.length ? db.from("analysis_runs").select("id,model_name,metrics").in("id", analysisIds) : Promise.resolve({ data: [], error: null }),
-      teamIds.length ? db.from("teams").select("id,name").in("id", teamIds) : Promise.resolve({ data: [], error: null }),
-      [...new Set(matches.map((m: any) => m.league_id).filter(Boolean))].length
-        ? db.from("leagues").select("id,name").in("id", [...new Set(matches.map((m: any) => m.league_id).filter(Boolean))])
-        : Promise.resolve({ data: [], error: null })
+    const leagueIds = [...new Set(matches.map((m: any) => m.league_id).filter(Boolean))];
+    const fetchChunked = async (ids: string[], fetchBatch: (batch: string[]) => Promise<any>) => {
+      const results = await Promise.all(chunks(ids, 100).map(fetchBatch));
+      const failed = results.find((result: any) => result.error);
+      if (failed) return { data: null, error: failed.error };
+      return { data: results.flatMap((result: any) => result.data || []), error: null };
+    };
+    const [statsResult, eventsResult, teamResult, leagueResult] = await Promise.all([
+      fetchChunked(candidateMatchIds, (batch) => db.from("match_statistics").select("match_id,team_id,stats").in("match_id", batch)),
+      fetchChunked(candidateMatchIds, (batch) => db.from("match_events").select("match_id,event_type,minute,details").in("match_id", batch).eq("event_type", "goal")),
+      fetchChunked(teamIds, (batch) => db.from("teams").select("id,name").in("id", batch)),
+      fetchChunked(leagueIds, (batch) => db.from("leagues").select("id,name").in("id", batch))
     ]);
     if (statsResult.error) throw new Error("Maç istatistikleri okunamadı: " + statsResult.error.message);
     if (eventsResult.error) throw new Error("Gol olayları okunamadı: " + eventsResult.error.message);
-    if (analysisResult.error) throw new Error("Analiz kayıtları okunamadı: " + analysisResult.error.message);
     if (teamResult.error) throw new Error("Takım adları okunamadı: " + teamResult.error.message);
     if (leagueResult.error) throw new Error("Lig adları okunamadı: " + leagueResult.error.message);
 
     const matchById = new Map(matches.map((m: any) => [m.id, m]));
-    const analysisById = new Map((analysisResult.data || []).map((a: any) => [a.id, a]));
     const teamById = new Map((teamResult.data || []).map((t: any) => [t.id, t.name]));
     const leagueById = new Map((leagueResult.data || []).map((l: any) => [l.id, l.name]));
     const statsByMatch = new Map<string, any[]>();
@@ -175,7 +195,7 @@ Deno.serve(async (req: Request) => {
       }
 
       if (outcome === null) continue;
-      const analysis: any = analysisById.get(p.analysis_run_id);
+      const analysis: any = Array.isArray(p.analysis_runs) ? p.analysis_runs[0] : p.analysis_runs;
       const metrics = analysis?.metrics || {};
       const coverage = Number(metrics.data_coverage);
       const homeSamples = Number(metrics.recent_form?.home?.matches ?? metrics.data_coverage_details?.home_completed_matches ?? 0);

@@ -11,6 +11,18 @@ const MODEL_NAME = "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Cont
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const chunks = <T,>(items: T[], size: number) => {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+};
+async function fetchChunkedRows(ids: string[], fetchBatch: (batch: string[]) => Promise<any>) {
+  const batches = chunks(ids, 100);
+  const results = await Promise.all(batches.map(fetchBatch));
+  const failed = results.find((result: any) => result.error);
+  if (failed) return { data: null, error: failed.error };
+  return { data: results.flatMap((result: any) => result.data || []), error: null };
+}
 const norm = (value: string) => String(value || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 function poisson(lambda: number, k: number): number {
@@ -257,19 +269,17 @@ Deno.serve(async (req: Request) => {
   const homeVenueHistory = homeHistory.filter(m => m.home_team_id === match.home_team_id);
   const awayVenueHistory = awayHistory.filter(m => m.away_team_id === match.away_team_id);
   const historyMatchIds = [...new Set([...homeHistory, ...awayHistory].map(m => m.id))];
-  const { data: statsRows, error: statsError } = historyMatchIds.length
-    ? await db.from("match_statistics").select("match_id,team_id,stats")
-        .in("match_id", historyMatchIds)
-    : { data: [], error: null };
-  if (statsError) return json({ error: "Takım istatistikleri alınamadı: " + statsError.message }, 500);
+  const statsResult = await fetchChunkedRows(historyMatchIds, (batch) =>
+    db.from("match_statistics").select("match_id,team_id,stats").in("match_id", batch));
+  const statsRows = statsResult.data;
+  if (statsResult.error) return json({ error: "Takım istatistikleri alınamadı: " + statsResult.error.message }, 500);
   // Team-only histories can have no halftime feed. Add same-league historical
-  // matches as a broader prior so the first-half share is not stuck at 45%.
+  // matches as a broader prior. Keep each request small to avoid oversized HTTP headers.
   const halftimeHistoryIds = [...new Set([...historyMatchIds, ...baselineRows.map((row: any) => row.id)])];
-  const { data: halftimeStatsRows, error: halftimeStatsError } = halftimeHistoryIds.length
-    ? await db.from("match_statistics").select("match_id,team_id,stats")
-        .in("match_id", halftimeHistoryIds).limit(5000)
-    : { data: [], error: null };
-  if (halftimeStatsError) return json({ error: "Lig devre istatistikleri alınamadı: " + halftimeStatsError.message }, 500);
+  const halftimeStatsResult = await fetchChunkedRows(halftimeHistoryIds, (batch) =>
+    db.from("match_statistics").select("match_id,team_id,stats").in("match_id", batch));
+  const halftimeStatsRows = halftimeStatsResult.data;
+  if (halftimeStatsResult.error) return json({ error: "Lig devre istatistikleri alınamadı: " + halftimeStatsResult.error.message }, 500);
   const summarizeStats = (teamId: string) => {
     const rows = (statsRows || []).filter((row: any) => row.team_id === teamId);
     const average = (key: string) => {
@@ -298,11 +308,17 @@ Deno.serve(async (req: Request) => {
   let halftimeWeighted = 0, halftimeWeightSum = 0, halftimeSamples = 0;
   for (const [matchId, rows] of halftimeRowsByMatch) {
     const historyMatch: any = historyById.get(matchId);
-    const uniqueTeams = new Set(rows.map((row: any) => row.team_id));
-    if (!historyMatch || uniqueTeams.size < 2 || rows.length < 2) continue;
-    const halftimeTotal = rows.reduce((sum: number, row: any) => sum + Number(row.stats?.halftime_goals || 0), 0);
+    if (!historyMatch) continue;
+    const homeRow = rows.find((row: any) => row.team_id === historyMatch.home_team_id);
+    const awayRow = rows.find((row: any) => row.team_id === historyMatch.away_team_id);
+    const homeHt = homeRow?.stats?.halftime_goals;
+    const awayHt = awayRow?.stats?.halftime_goals;
+    // Never interpret a missing halftime value as zero: both teams need verified data.
+    if (homeHt === null || homeHt === undefined || awayHt === null || awayHt === undefined ||
+        !Number.isFinite(Number(homeHt)) || !Number.isFinite(Number(awayHt))) continue;
+    const halftimeTotal = Number(homeHt) + Number(awayHt);
     const fullTimeTotal = Number(historyMatch.home_score) + Number(historyMatch.away_score);
-    if (!Number.isFinite(halftimeTotal) || fullTimeTotal <= 0) continue;
+    if (!Number.isFinite(halftimeTotal) || fullTimeTotal <= 0 || halftimeTotal > fullTimeTotal) continue;
     const days = Math.max(0, (targetKickoffMs - new Date(historyMatch.kickoff_at).getTime()) / 86400000);
     const weight = Math.pow(0.5, days / 210);
     halftimeWeighted += (halftimeTotal / fullTimeTotal) * weight;
