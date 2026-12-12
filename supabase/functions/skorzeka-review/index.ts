@@ -51,7 +51,8 @@ Deno.serve(async (req: Request) => {
     // fixtures. This avoids scanning tens of thousands of predictions for upcoming games.
     const matches: any[] = [];
     const matchPageSize = 500;
-    const cutoff = new Date(Date.now() - 180 * 86400000).toISOString();
+    // Calibration and review are limited to the active 2026/27 campaign.
+    const cutoff = "2026-07-01T00:00:00.000Z";
     for (let offset = 0; offset < 20000; offset += matchPageSize) {
       const { data, error } = await db.from("matches")
         .select("id,league_id,home_team_id,away_team_id,kickoff_at,status,home_score,away_score")
@@ -303,24 +304,29 @@ Deno.serve(async (req: Request) => {
         const p = Math.max(0.000001, Math.min(0.999999, Number(row.probability) / 100));
         return sum - Math.log(row.result === "won" ? p : 1 - p);
       }, 0) / sampleCount;
-      const multiplier = sampleCount >= 100 && averageProbability > 0
-        ? Math.max(0.85, Math.min(1.15, observedRate / averageProbability)) : 1;
+      // Use every available independent result with Bayesian shrinkage toward
+      // the model's own mean probability. Small samples adjust gently; no 100-game gate.
+      const priorWeight = 12;
+      const smoothedObservedRate = (observedRate * sampleCount + averageProbability * priorWeight) / (sampleCount + priorWeight);
+      const rawRatio = averageProbability > 0 ? smoothedObservedRate / averageProbability : 1;
+      const sampleInfluence = sampleCount / (sampleCount + priorWeight);
+      const multiplier = averageProbability > 0
+        ? Math.max(0.90, Math.min(1.10, 1 + (rawRatio - 1) * sampleInfluence)) : 1;
       snapshots.push({
         model_name: modelName, snapshot_date: snapshotDate, market, selection,
         sample_count: sampleCount,
         average_probability: Number(averageProbability.toFixed(5)),
         observed_rate: Number(observedRate.toFixed(5)),
         calibration_multiplier: Number(multiplier.toFixed(5)),
-        status: sampleCount >= 100 ? "calibrated" : "collecting",
+        status: sampleCount > 0 ? "adaptive" : "collecting",
         details: {
-          minimum_sample_required: 100,
+          minimum_sample_required: 1,
+          prior_weight: priorWeight,
           settled_predictions: sampleCount,
           brier_score: Number(brier.toFixed(6)),
           log_loss: Number(logLoss.toFixed(6)),
           calibration_gap: Number((observedRate - averageProbability).toFixed(5)),
-          explanation: sampleCount >= 100
-            ? "Bu seçim için yeterli örneklem oluştu; sınırlı olasılık kalibrasyonu kullanılabilir."
-            : "Olasılık değiştirilmedi. En az 100 sonuçlanmış tahmin bekleniyor."
+          explanation: "Mevcut 2026/27 sezon sonuçları, küçük örneklem etkisini azaltan Bayesçi yumuşatma ile kullanıldı."
         },
         evaluated_at: new Date().toISOString()
       });
@@ -339,7 +345,8 @@ Deno.serve(async (req: Request) => {
         predictions_settled: settled,
         skipped_first_half_without_halftime_stats: skippedFirstHalfWithoutStats,
         model_learning_snapshots: snapshots.length,
-        minimum_calibration_sample: 100,
+        minimum_calibration_sample: 1,
+        calibration_method: "current-season-only Bayesian shrinkage; no 100-result threshold",
         calibration_policy: "Aynı model sürümünde her pazar/seçim için en az 100 sonuçlanmış tahmin olmadan olasılık ağırlıkları değiştirilmez."
       },
       error_message: null
