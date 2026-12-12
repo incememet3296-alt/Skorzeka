@@ -59,3 +59,12 @@
 .mc-score-grid-row>strong{text-align:right;font-size:9px;color:#9edcc9;font-variant-numeric:tabular-nums}
 .mc-score-grid-note{display:block;margin-top:9px}
 @media(max-width:420px){.mc-score-grid-list{grid-template-columns:1fr}.mc-score-grid-heading{align-items:flex-start;flex-direction:column;gap:3px}}
+
+.mc-score-matrix-wrap{margin-top:12px;overflow-x:auto}
+.mc-score-matrix-wrap> b{display:block;margin-bottom:7px;font-size:9px;letter-spacing:.06em;color:#c7d8e8}
+.mc-score-matrix{display:grid;grid-template-columns:42px repeat(5,minmax(38px,1fr));gap:3px;min-width:270px}
+.mc-score-matrix-corner,.mc-score-matrix-head,.mc-score-matrix-cell{display:flex;align-items:center;justify-content:center;min-height:31px;border-radius:5px;background:#182838}
+.mc-score-matrix-corner{font-size:7px;color:#8298ad}
+.mc-score-matrix-head{font-size:9px;font-weight:700;color:#9eb3c7;background:#203246}
+.mc-score-matrix-cell b{font-size:8px;font-variant-numeric:tabular-nums;color:#c1d8d0}
+.mc-score-matrix-cell.draw{background:#203b38}
