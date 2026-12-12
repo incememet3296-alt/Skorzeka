@@ -306,6 +306,17 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                 <strong>{report.metrics?.top_scores?.[0]?.score?.replace("-", " – ") || "—"}</strong>
                 <span>{report.metrics?.top_scores?.[0]?.probability != null ? "%" + report.metrics.top_scores[0].probability : "Olasılık hesaplanamadı"}</span>
               </div>
+              {Array.isArray(report.metrics?.score_probabilities) && <section className="mc-score-grid">
+                <div className="mc-score-grid-heading"><b>OLASI TAM SKORLAR</b><small>Her skorun bağımsız hesaplanan olasılığı</small></div>
+                <div className="mc-score-grid-list">{report.metrics.score_probabilities.slice(0, 12).map((item, index) =>
+                  <div className="mc-score-grid-row" key={item.score}>
+                    <span className="mc-score-rank">{index + 1}</span><b>{item.score.replace("-", " – ")}</b>
+                    <div className="mc-score-track"><i style={{ width: Math.min(100, item.probability * 5) + "%" }}/></div>
+                    <strong>%{item.probability.toFixed(2)}</strong>
+                  </div>
+                )}</div>
+                <small className="mc-score-grid-note">Olasılıklar aynı skor dağılımından hesaplanır; toplam skor olasılıkları yaklaşık %100'dür. En yüksek olasılıklı skor kesin sonuç anlamına gelmez.</small>
+              </section>}
               {report.summary && <p className="mc-analysis-summary">{report.summary}</p>}
             </>}
           </div>}
