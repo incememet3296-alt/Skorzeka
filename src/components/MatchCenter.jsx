@@ -317,13 +317,13 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                 )}</div>
                 <small className="mc-score-grid-note">Olasılıklar aynı skor dağılımından hesaplanır; toplam skor olasılıkları yaklaşık %100'dür. En yüksek olasılıklı skor kesin sonuç anlamına gelmez.</small>
                 <div className="mc-score-matrix-wrap">
-                  <b>0–4 GOL TAM SKOR MATRİSİ</b>
+                  <b>0–12 GOL TAM SKOR MATRİSİ</b>
                   <div className="mc-score-matrix" role="table" aria-label="Ev sahibi ve deplasman gol sayılarına göre tam skor olasılıkları">
                     <div className="mc-score-matrix-corner">EV\DEP</div>
-                    {Array.from({ length: 5 }, (_, ag) => <div className="mc-score-matrix-head" key={"h" + ag}>{ag}</div>)}
-                    {Array.from({ length: 5 }, (_, hg) => <Fragment key={"r" + hg}>
+                    {Array.from({ length: 13 }, (_, ag) => <div className="mc-score-matrix-head" key={"h" + ag}>{ag}</div>)}
+                    {Array.from({ length: 13 }, (_, hg) => <Fragment key={"r" + hg}>
                       <div className="mc-score-matrix-head">{hg}</div>
-                      {Array.from({ length: 5 }, (_, ag) => {
+                      {Array.from({ length: 13 }, (_, ag) => {
                         const cell = report.metrics.score_probabilities.find(item => item.score === hg + "-" + ag);
                         return <div className={"mc-score-matrix-cell" + (hg === ag ? " draw" : "")} key={hg + "-" + ag}>
                           <b>{cell ? cell.probability.toFixed(1) : "—"}%</b>
