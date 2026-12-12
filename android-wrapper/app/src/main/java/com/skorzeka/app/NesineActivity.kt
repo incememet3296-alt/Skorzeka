@@ -122,7 +122,7 @@ class NesineActivity : Activity() {
                 .map(el => (el.innerText || '').trim())
                 .filter(text => text.length > 40 && text.length < 30000 &&
                   /(oran|mac sonucu|gol|kupon|misli)/i.test(text))
-                .sort((a, b) => a.length - b.length);
+                .sort((a, b) => b.length - a.length);
               if (candidates.length) return candidates[0];
               return document.body ? document.body.innerText : '';
             })()
