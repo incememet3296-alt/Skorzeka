@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 // Oyuncu verileri modelin arka plan girdisidir; analiz ekranında kullanıcıya açılmaz.
 const publicAnalysisMetrics = (metrics) => {
@@ -321,7 +321,7 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                   <div className="mc-score-matrix" role="table" aria-label="Ev sahibi ve deplasman gol sayılarına göre tam skor olasılıkları">
                     <div className="mc-score-matrix-corner">EV\DEP</div>
                     {Array.from({ length: 5 }, (_, ag) => <div className="mc-score-matrix-head" key={"h" + ag}>{ag}</div>)}
-                    {Array.from({ length: 5 }, (_, hg) => <React.Fragment key={"r" + hg}>
+                    {Array.from({ length: 5 }, (_, hg) => <Fragment key={"r" + hg}>
                       <div className="mc-score-matrix-head">{hg}</div>
                       {Array.from({ length: 5 }, (_, ag) => {
                         const cell = report.metrics.score_probabilities.find(item => item.score === hg + "-" + ag);
@@ -329,9 +329,9 @@ export default function MatchCenter({ isAdmin, mode = "matches" }) {
                           <b>{cell ? cell.probability.toFixed(1) : "—"}%</b>
                         </div>;
                       })}
-                    </React.Fragment>)}
+                    </Fragment>)}
                   </div>
-                  <small className="mc-score-grid-note">Satır ev sahibi golünü, sütun deplasman golünü gösterir. Örneğin 3. satır / 2. sütun 2–1 skorudur.</small>
+                  <small className="mc-score-grid-note">Satır ev sahibi gol sayısını, sütun deplasman gol sayısını gösterir.</small>
                 </div>
               </section>}
               {report.summary && <p className="mc-analysis-summary">{report.summary}</p>}
