@@ -45,3 +45,17 @@
 .mc-reference-sites{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:9px;padding-top:8px;border-top:1px solid #202e40}.mc-reference-sites>span{font-size:8px;color:#8298ad}.mc-reference-sites a{display:inline-flex;align-items:center;padding:5px 8px;border:1px solid #30485b;border-radius:6px;background:#142333;color:#83d9c1;font-size:8px;font-weight:700;text-decoration:none}.mc-reference-sites a:hover{border-color:#58c9aa;background:#18352f}@media(max-width:520px){.mc-reference-sites{gap:5px}.mc-reference-sites>span{width:100%}.mc-reference-sites a{flex:1;justify-content:center}}
 
 .mc-analysis-markets>div>small{display:block;flex-basis:100%;margin-top:4px;color:#91a6a0;font-size:8px;line-height:1.4}.mc-analysis-markets>div{flex-wrap:wrap}.mc-prediction-outcome.unavailable{border-color:#66563b!important;background:#2b261b!important}.mc-prediction-outcome.unavailable b,.mc-prediction-outcome.unavailable small{color:#e2c17f!important}.mc-prediction-legend .unavailable{background:#c49a4b}
+
+.mc-score-grid{margin-top:12px;padding:12px;border:1px solid #27394c;border-radius:10px;background:#0e1925}
+.mc-score-grid-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:9px}
+.mc-score-grid-heading b{font-size:10px;letter-spacing:.08em;color:#c7d8e8}
+.mc-score-grid-heading small,.mc-score-grid-note{font-size:8px;color:#8298ad;line-height:1.45}
+.mc-score-grid-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+.mc-score-grid-row{display:grid;grid-template-columns:17px 36px minmax(20px,1fr) 42px;align-items:center;gap:6px;min-width:0}
+.mc-score-rank{font-size:8px;color:#71869b}
+.mc-score-grid-row>b{font-size:11px;color:#e1edf7;font-variant-numeric:tabular-nums}
+.mc-score-track{height:5px;border-radius:9px;background:#233447;overflow:hidden}
+.mc-score-track i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#399d85,#83d9c1)}
+.mc-score-grid-row>strong{text-align:right;font-size:9px;color:#9edcc9;font-variant-numeric:tabular-nums}
+.mc-score-grid-note{display:block;margin-top:9px}
+@media(max-width:420px){.mc-score-grid-list{grid-template-columns:1fr}.mc-score-grid-heading{align-items:flex-start;flex-direction:column;gap:3px}}
