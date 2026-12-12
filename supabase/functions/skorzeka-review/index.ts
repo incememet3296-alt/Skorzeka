@@ -253,11 +253,14 @@ Deno.serve(async (req: Request) => {
 
     const settledRows: any[] = [];
     const settledPageSize = 1000;
-    for (let offset = 0; offset < 50000; offset += settledPageSize) {
+    // A rolling six-month window is sufficient for current-season calibration and
+    // keeps the evaluator below the Edge Function worker resource ceiling.
+    for (let offset = 0; offset < 10000; offset += settledPageSize) {
       const { data, error } = await db.from("predictions")
         .select("match_id,market,selection,probability,result,created_at,analysis_runs!inner(model_name)")
         .eq("analysis_runs.model_name", MODEL_NAMES[4])
         .in("result", ["won", "lost"])
+        .gte("created_at", cutoff)
         .order("created_at", { ascending: false })
         .range(offset, offset + settledPageSize - 1);
       if (error) throw new Error("V7 model öğrenme verileri okunamadı: " + error.message);
