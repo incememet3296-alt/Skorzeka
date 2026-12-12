@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
     for (const matchBatch of chunks(matchIds, 10)) {
       for (let offset = 0; offset < 20000; offset += pendingPageSize) {
         const { data, error } = await db.from("predictions")
-          .select("id,match_id,analysis_run_id,market,selection,probability,analysis_runs!inner(id,model_name,metrics)")
+          .select("id,match_id,analysis_run_id,market,selection,probability,created_at,analysis_runs!inner(id,model_name,metrics)")
           .is("result", null).in("match_id", matchBatch)
           .order("created_at", { ascending: true })
           .range(offset, offset + pendingPageSize - 1);
@@ -80,7 +80,18 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const candidates = pending;
+    // Repeated analyses of one fixture are not independent learning samples.
+    // Score only the newest pending prediction for each model/fixture/market/selection.
+    const latestPending = new Map<string, any>();
+    for (const prediction of pending) {
+      const linked = Array.isArray(prediction.analysis_runs) ? prediction.analysis_runs[0] : prediction.analysis_runs;
+      const key = [prediction.match_id, linked?.model_name || "unknown", prediction.market, prediction.selection].join("|");
+      const previous = latestPending.get(key);
+      if (!previous || new Date(prediction.created_at).getTime() > new Date(previous.created_at).getTime()) {
+        latestPending.set(key, prediction);
+      }
+    }
+    const candidates = [...latestPending.values()];
     const candidateMatchIds = [...new Set(candidates.map((p: any) => p.match_id))];
     const teamIds = [...new Set(matches.flatMap((m: any) => [m.home_team_id, m.away_team_id]))];
     const leagueIds = [...new Set(matches.map((m: any) => m.league_id).filter(Boolean))];
