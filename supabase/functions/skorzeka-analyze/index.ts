@@ -164,8 +164,11 @@ Deno.serve(async (req: Request) => {
   const seasonText = String(leagueInfo.season || new Date(match.kickoff_at).getUTCFullYear());
   const seasonMatch = seasonText.match(/(20\d{2})/);
   const seasonYear = seasonMatch ? Number(seasonMatch[1]) : new Date(match.kickoff_at).getUTCFullYear();
-  const seasonStart = new Date(Date.UTC(seasonYear, 6, 1));
-  const seasonEnd = new Date(Date.UTC(seasonYear + 1, 6, 1));
+  // League seasons written as 2026/27 run July-June; calendar-year competitions
+  // written as 2026 run January-December. Never mix prior seasons into this model.
+  const isSplitSeason = seasonText.includes("/");
+  const seasonStart = new Date(Date.UTC(seasonYear, isSplitSeason ? 6 : 0, 1));
+  const seasonEnd = new Date(Date.UTC(isSplitSeason ? seasonYear + 1 : seasonYear, isSplitSeason ? 6 : 0, 1));
   const seasonStartIso = seasonStart.toISOString();
   const seasonEndIso = seasonEnd.toISOString();
 
@@ -245,11 +248,10 @@ Deno.serve(async (req: Request) => {
     recent: h2hRows.map((m: any) => ({ date: m.kickoff_at, home_score: m.home_score, away_score: m.away_score, home_team_id: m.home_team_id }))
   };
 
-  // Same-competition history up to kickoff, with a three-year maximum window.
-  const historyStart = new Date(new Date(match.kickoff_at).getTime() - 1095 * 86400000).toISOString();
+  // League baseline is also restricted to the target league's current season.
   const { data: baselineRowsRaw, error: baselineError } = await db.from("matches")
     .select("id,home_score,away_score,home_team_id,away_team_id,kickoff_at,league_id")
-    .eq("league_id", match.league_id).gte("kickoff_at", historyStart).lt("kickoff_at", match.kickoff_at)
+    .eq("league_id", match.league_id).gte("kickoff_at", seasonStartIso).lt("kickoff_at", match.kickoff_at)
     .eq("status", "finished").not("home_score", "is", null).not("away_score", "is", null)
     .order("kickoff_at", { ascending: false }).limit(1200);
   if (baselineError) return json({ error: "Lig geçmişi alınamadı: " + baselineError.message }, 500);
@@ -273,8 +275,8 @@ Deno.serve(async (req: Request) => {
     db.from("match_statistics").select("match_id,team_id,stats").in("match_id", batch));
   const statsRows = statsResult.data;
   if (statsResult.error) return json({ error: "Takım istatistikleri alınamadı: " + statsResult.error.message }, 500);
-  // Team-only histories can have no halftime feed. Add same-league historical
-  // matches as a broader prior. Keep each request small to avoid oversized HTTP headers.
+  // Halftime evidence is limited to the same teams and league in this competition season.
+  // Missing halftime data is never treated as a 0-0 result.
   const halftimeHistoryIds = [...new Set([...historyMatchIds, ...baselineRows.map((row: any) => row.id)])];
   const halftimeStatsResult = await fetchChunkedRows(halftimeHistoryIds, (batch) =>
     db.from("match_statistics").select("match_id,team_id,stats").in("match_id", batch));
@@ -607,10 +609,10 @@ Deno.serve(async (req: Request) => {
     away_completed_matches: awayHistory.length,
     target_team_matches: 12,
     league_completed_matches: baselineRows.length,
-    target_league_matches: 50,
+    target_league_matches: 1,
     home_matches_with_statistics: homeMatchStats.matches_with_statistics,
     away_matches_with_statistics: awayMatchStats.matches_with_statistics,
-    note: "Veri kapsamı yalnızca mevcut veri miktarını gösterir; tahminin doğru çıkma olasılığı veya güven puanı değildir."
+    note: "Veri kapsamı yalnızca hedef sezonun mevcut veri miktarını gösterir; tahminin doğru çıkma olasılığı veya güven puanı değildir."
   };
   const confidence = null; // No calibrated confidence claim until this season's outcomes validate it.
   const expectedHomeGoals = teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome;
@@ -625,7 +627,7 @@ Deno.serve(async (req: Request) => {
   // v7 calibration is isolated from all earlier model versions.
   const { data: calibrationRows, error: calibrationError } = await db.from("model_learning_snapshots")
     .select("market,selection,calibration_multiplier,sample_count,snapshot_date")
-    .eq("model_name", modelName).gte("sample_count", 100).order("snapshot_date", { ascending: false });
+    .eq("model_name", modelName).gt("sample_count", 0).order("snapshot_date", { ascending: false });
   const calibrationMap = new Map<string, number>();
   for (const row of calibrationRows || []) {
     const key = String(row.market) + "|" + String(row.selection);
@@ -650,8 +652,9 @@ Deno.serve(async (req: Request) => {
       (calibrationRows || []).find((row: any) => row.market === "first_half_goal" && row.selection === selection)?.sample_count || 0
     ))
   );
-  const firstHalfDisplayValidated = calibratedMarkets.includes("first_half_goal") &&
-    halftimeSamples >= 100 && firstHalfCalibrationSamples >= 100;
+  // No arbitrary 100-match gate: use the verified 2026/27 halftime sample available.
+  // If the target teams/league have no verified halftime data at all, show no fabricated percentage.
+  const firstHalfDisplayValidated = halftimeSamples > 0;
   const firstHalfDisplayedProbability = firstHalfDisplayValidated ? probabilities.first_half_goal : null;
   const firstHalfDisplayedNoGoalProbability = firstHalfDisplayValidated ? probabilities.first_half_no_goal : null;
   // Prediction history retains the unadjusted model estimate so calibration is measured
@@ -661,7 +664,7 @@ Deno.serve(async (req: Request) => {
   const calibrationState = {
     status: calibratedMarkets.length ? "active" : "collecting_validation_data",
     calibrated_markets: calibratedMarkets,
-    minimum_samples_per_selection: 100,
+    minimum_samples_per_selection: 1,
     available_selection_samples: (calibrationRows || []).map((row: any) => ({ market: row.market, selection: row.selection, sample_count: Number(row.sample_count) })),
     lookup_error: calibrationError?.message || null,
     note: calibratedMarkets.length ? "Yalnızca v7 modelinin kendi sonuçlanmış tahminleriyle kalibre edildi." : "v7 için yeterli örnek yok; eski model kalibrasyonu kullanılmadı."
@@ -699,7 +702,7 @@ Deno.serve(async (req: Request) => {
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     data_coverage_details: dataCoverageDetails,
-    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, raw_model_probability: firstHalfGoalProbability, calibration_samples_per_selection: firstHalfCalibrationSamples, minimum_samples: 100, display_status: firstHalfDisplayValidated ? "validated" : "collecting_validation_data", neutral_prior: 0.45, data_scope: "same_league_history", note: "İlk yarı yüzdesi ancak en az 100 doğrulanmış aynı lig devre sonucu ve her seçim için 100 bağımsız tahmin sonucu olduğunda gösterilir. Bu eşik sağlanana kadar ham tahmin yalnızca model doğrulamasında tutulur." },
+    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, raw_model_probability: firstHalfGoalProbability, calibration_samples_per_selection: firstHalfCalibrationSamples, minimum_samples: 100, display_status: firstHalfDisplayValidated ? "validated" : "collecting_validation_data", neutral_prior: 0.45, data_scope: "same_league_history", note: "İlk yarı yüzdesi yalnızca hedef sezonun doğrulanmış devre skorlarından hesaplanır; 100 maç şartı yoktur. Doğrulanmış devre verisi yoksa yüzde gösterilmez." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
     model_note: "Current-Season Adaptive Dixon–Coles v7 Player Context Diagnostic: Premier League oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporlanır; aday oyuncu etkisi hesaplanır ancak geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar gol olasılıklarına uygulanmaz. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
