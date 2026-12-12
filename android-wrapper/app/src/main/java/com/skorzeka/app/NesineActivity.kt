@@ -29,7 +29,7 @@ class NesineActivity : Activity() {
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
             settings.loadsImagesAutomatically = true
-            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.javaScriptCanOpenWindowsAutomatically = true
             settings.setSupportMultipleWindows(false)
             settings.allowFileAccess = false
             settings.allowContentAccess = false
