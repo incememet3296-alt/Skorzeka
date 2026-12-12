@@ -93,7 +93,7 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        if (savedInstanceState == null) webView.loadUrl("https://skorzeka-one.vercel.app") else webView.restoreState(savedInstanceState)
+        if (savedInstanceState == null) webView.loadUrl("https://skorzeka-incememet3296-alts-projects.vercel.app") else webView.restoreState(savedInstanceState)
     }
 
     override fun onResume() {
