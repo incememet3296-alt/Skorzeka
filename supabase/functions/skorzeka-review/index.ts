@@ -333,7 +333,7 @@ Deno.serve(async (req: Request) => {
         average_probability: Number(averageProbability.toFixed(5)),
         observed_rate: Number(observedRate.toFixed(5)),
         calibration_multiplier: Number(multiplier.toFixed(5)),
-        status: sampleCount > 0 ? "adaptive" : "collecting",
+        status: "collecting",
         details: {
           minimum_sample_required: 1,
           prior_weight: priorWeight,
