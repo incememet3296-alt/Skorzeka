@@ -616,8 +616,10 @@ Deno.serve(async (req: Request) => {
   const expectedHomeGoals = teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome;
   const expectedAwayGoals = teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway;
   // Estimate the first-half share from recent halftime scores, shrinking sparse samples toward a neutral prior.
-  const firstHalfGoalProbability = (1 - Math.exp(-firstHalfGoalShare * (expectedHomeGoals + expectedAwayGoals))) * 100;
-  probabilities.first_half_goal = Number(firstHalfGoalProbability.toFixed(1));
+  const firstHalfGoalProbability = Number(((1 - Math.exp(-firstHalfGoalShare * (expectedHomeGoals + expectedAwayGoals))) * 100).toFixed(1));
+  // Keep raw first-half probabilities for model evaluation, but do not present them
+  // to users until both the halftime history and independent outcome calibration are sufficient.
+  probabilities.first_half_goal = firstHalfGoalProbability;
   probabilities.first_half_no_goal = Number((100 - firstHalfGoalProbability).toFixed(1));
 
   // v7 calibration is isolated from all earlier model versions.
@@ -643,6 +645,19 @@ Deno.serve(async (req: Request) => {
   applyCalibration("total_goals", [{ key: "over_2_5", selection: "over_2_5" }, { key: "under_2_5", selection: "under_2_5" }]);
   applyCalibration("btts", [{ key: "btts_yes", selection: "yes" }, { key: "btts_no", selection: "no" }]);
   applyCalibration("first_half_goal", [{ key: "first_half_goal", selection: "goal" }, { key: "first_half_no_goal", selection: "no_goal" }]);
+  const firstHalfCalibrationSamples = Math.min(
+    ...["goal", "no_goal"].map(selection => Number(
+      (calibrationRows || []).find((row: any) => row.market === "first_half_goal" && row.selection === selection)?.sample_count || 0
+    ))
+  );
+  const firstHalfDisplayValidated = calibratedMarkets.includes("first_half_goal") &&
+    halftimeSamples >= 100 && firstHalfCalibrationSamples >= 100;
+  const firstHalfDisplayedProbability = firstHalfDisplayValidated ? probabilities.first_half_goal : null;
+  const firstHalfDisplayedNoGoalProbability = firstHalfDisplayValidated ? probabilities.first_half_no_goal : null;
+  // Prediction history retains the unadjusted model estimate so calibration is measured
+  // against the same raw forecast over time, not against its own adjusted output.
+  probabilities.first_half_goal = firstHalfDisplayedProbability as any;
+  probabilities.first_half_no_goal = firstHalfDisplayedNoGoalProbability as any;
   const calibrationState = {
     status: calibratedMarkets.length ? "active" : "collecting_validation_data",
     calibrated_markets: calibratedMarkets,
@@ -684,7 +699,7 @@ Deno.serve(async (req: Request) => {
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     data_coverage_details: dataCoverageDetails,
-    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, neutral_prior: 0.45, data_scope: "same_league_history", note: "İlk yarı gol oranı, iki takımın ve aynı ligdeki geçmiş maçların doğrulanmış devre skorlarından tahmin edilir; veri azsa %45 nötr öncüle doğru daraltılır." },
+    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, raw_model_probability: firstHalfGoalProbability, calibration_samples_per_selection: firstHalfCalibrationSamples, minimum_samples: 100, display_status: firstHalfDisplayValidated ? "validated" : "collecting_validation_data", neutral_prior: 0.45, data_scope: "same_league_history", note: "İlk yarı yüzdesi ancak en az 100 doğrulanmış aynı lig devre sonucu ve her seçim için 100 bağımsız tahmin sonucu olduğunda gösterilir. Bu eşik sağlanana kadar ham tahmin yalnızca model doğrulamasında tutulur." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
     model_note: "Current-Season Adaptive Dixon–Coles v7 Player Context Diagnostic: Premier League oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporlanır; aday oyuncu etkisi hesaplanır ancak geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar gol olasılıklarına uygulanmaz. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
@@ -715,8 +730,8 @@ Deno.serve(async (req: Request) => {
     { match_id: match.id, analysis_run_id: run.id, market: "total_goals", selection: "under_2_5", probability: probabilities.under_2_5 },
     { match_id: match.id, analysis_run_id: run.id, market: "btts", selection: "yes", probability: probabilities.btts_yes },
     { match_id: match.id, analysis_run_id: run.id, market: "btts", selection: "no", probability: probabilities.btts_no },
-    { match_id: match.id, analysis_run_id: run.id, market: "first_half_goal", selection: "goal", probability: probabilities.first_half_goal },
-    { match_id: match.id, analysis_run_id: run.id, market: "first_half_goal", selection: "no_goal", probability: probabilities.first_half_no_goal }
+    { match_id: match.id, analysis_run_id: run.id, market: "first_half_goal", selection: "goal", probability: firstHalfGoalProbability },
+    { match_id: match.id, analysis_run_id: run.id, market: "first_half_goal", selection: "no_goal", probability: Number((100 - firstHalfGoalProbability).toFixed(1)) }
   ];
   const { error: predictionError } = await db.from("predictions").insert(predictions);
   if (predictionError) return json({ error: "Analiz oluşturuldu ancak tahmin arşivine yazılamadı: " + predictionError.message, analysis_id: run.id }, 500);
