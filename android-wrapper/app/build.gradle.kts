@@ -12,7 +12,7 @@ android {
         minSdk = 23
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.0.18"
+        versionName = "1.0.19"
     }
 
     compileOptions {
@@ -25,8 +25,11 @@ android {
 
     buildTypes {
         release {
-            // Store publishing must use a separate private production signing key.
             isMinifyEnabled = false
         }
     }
+}
+
+dependencies {
+    implementation("androidx.webkit:webkit:1.12.1")
 }
