@@ -40,6 +40,9 @@ const openFootLeague: Record<string,string> = {
 };
 const openLiga = [
   { shortcut: "bl1", name: "Bundesliga", country: "Almanya" },
+  { shortcut: "bl2", name: "2. Bundesliga", country: "Almanya" },
+  { shortcut: "bl3", name: "3. Liga", country: "Almanya" },
+  { shortcut: "dfb", name: "DFB Pokal", country: "Almanya" },
   { shortcut: "pl", name: "Premier League", country: "İngiltere" },
   { shortcut: "ucl", name: "UEFA Champions League", country: "Avrupa" }
 ];
@@ -332,6 +335,7 @@ Deno.serve(async (req: Request) => {
       }
       if (!syncedCompetitions.length) errors.push("OpenFoot anahtarı geçerli ancak etkin liglerle eşleşen müsabaka bulunamadı.");
     }
+    const openLigaMatchesByLeague = new Map<string, any[]>();
     for (const leagueSource of openLiga) {
         const response = await fetch("https://api.openligadb.de/getmatchdata/" + leagueSource.shortcut + "/2026", { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(15000) });
         if (!response.ok) {
@@ -339,6 +343,7 @@ Deno.serve(async (req: Request) => {
           continue;
         }
         const matches = await response.json();
+        openLigaMatchesByLeague.set(leagueSource.shortcut, Array.isArray(matches) ? matches : []);
         const localLeague = leagueByName.get(leagueNameKey(leagueSource.name));
         if (!localLeague?.id) continue;
         for (const m of matches || []) {
@@ -358,6 +363,86 @@ Deno.serve(async (req: Request) => {
             "openligadb:" + m.matchID, localLeague?.id || null);
         }
       }
+
+    
+    // OpenLigaDB publishes halftime and full-time result types separately.
+    // Import verified halftime scores for completed local fixtures, even when
+    // OpenFoot remains the preferred fixture/result provider.
+    let openLigaHalftimeRowsUpserted = 0;
+    for (const leagueSource of openLiga) {
+      const localLeague: any = leagueByName.get(leagueNameKey(leagueSource.name));
+      if (!localLeague?.id) continue;
+      const sourceMatches = openLigaMatchesByLeague.get(leagueSource.shortcut) || [];
+      const { data: localFinished, error: localFinishedError } = await db.from("matches")
+        .select("id,home_team_id,away_team_id,kickoff_at,external_id,source_payload")
+        .eq("league_id", localLeague.id).eq("status", "finished")
+        .not("home_score", "is", null).not("away_score", "is", null)
+        .range(0, 4999);
+      if (localFinishedError) throw new Error(leagueSource.name + " yerel tamamlanmış maçları okunamadı: " + localFinishedError.message);
+      const localByKey = new Map<string, any>();
+      const localByProviderId = new Map<string, any>();
+      for (const localMatch of localFinished || []) {
+        const key = [new Date(localMatch.kickoff_at).toISOString().slice(0, 10),
+          norm(teamNameById.get(localMatch.home_team_id) || ""),
+          norm(teamNameById.get(localMatch.away_team_id) || "")].join("|");
+        localByKey.set(key, localMatch);
+        const providerId = localMatch.source_payload?.provider_ids?.openligadb;
+        if (providerId) localByProviderId.set(String(providerId).replace(/^openligadb:/, ""), localMatch);
+        if (String(localMatch.external_id || "").startsWith("openligadb:")) {
+          localByProviderId.set(String(localMatch.external_id).slice("openligadb:".length), localMatch);
+        }
+      }
+      const verifiedResults: Array<{ match: any; homeHt: number; awayHt: number }> = [];
+      for (const sourceMatch of sourceMatches) {
+        if (!sourceMatch.matchIsFinished || !sourceMatch.matchDateTimeUTC) continue;
+        const results = Array.isArray(sourceMatch.matchResults) ? sourceMatch.matchResults : [];
+        const halftime = results.find((result: any) =>
+          Number(result.resultTypeID) === 1 ||
+          /halbzeit|half.?time/i.test(String(result.resultName || "") + " " + String(result.resultDescription || ""))
+        );
+        if (!halftime) continue;
+        const homeHt = Number(halftime.pointsTeam1), awayHt = Number(halftime.pointsTeam2);
+        if (!Number.isInteger(homeHt) || !Number.isInteger(awayHt) || homeHt < 0 || awayHt < 0) continue;
+        const finalResult = [...results].sort((a: any, b: any) =>
+          Number(b.resultOrderID || 0) - Number(a.resultOrderID || 0))[0] || null;
+        if (!finalResult) continue;
+        const fullHome = Number(finalResult.pointsTeam1), fullAway = Number(finalResult.pointsTeam2);
+        if (!Number.isFinite(fullHome) || !Number.isFinite(fullAway) || homeHt + awayHt > fullHome + fullAway) continue;
+        const sourceDate = new Date(sourceMatch.matchDateTimeUTC).toISOString().slice(0, 10);
+        const sourceKey = [sourceDate, norm(sourceMatch.team1?.teamName || ""), norm(sourceMatch.team2?.teamName || "")].join("|");
+        const localMatch = localByProviderId.get(String(sourceMatch.matchID)) || localByKey.get(sourceKey);
+        if (!localMatch) continue;
+        verifiedResults.push({ match: localMatch, homeHt, awayHt });
+      }
+      const localMatchIds = [...new Set(verifiedResults.map(row => row.match.id))];
+      const existingStatsRows: any[] = [];
+      for (const batch of chunks(localMatchIds, 100)) {
+        const { data, error } = await db.from("match_statistics")
+          .select("match_id,team_id,stats").in("match_id", batch);
+        if (error) throw new Error(leagueSource.name + " mevcut devre istatistikleri okunamadı: " + error.message);
+        existingStatsRows.push(...(data || []));
+      }
+      const existingStatsByKey = new Map(existingStatsRows.map((row: any) => [row.match_id + "|" + row.team_id, row]));
+      const halftimeUpserts: any[] = [];
+      for (const row of verifiedResults) {
+        for (const [teamId, halftimeGoals] of [
+          [row.match.home_team_id, row.homeHt], [row.match.away_team_id, row.awayHt]
+        ] as Array<[string, number]>) {
+          const key = row.match.id + "|" + teamId;
+          const previous: any = existingStatsByKey.get(key);
+          if (previous?.stats?.halftime_goals !== null && previous?.stats?.halftime_goals !== undefined) continue;
+          halftimeUpserts.push({
+            match_id: row.match.id, team_id: teamId,
+            stats: { ...(previous?.stats || {}), halftime_goals: halftimeGoals, source: previous?.stats?.source || "openligadb" }
+          });
+        }
+      }
+      for (const batch of chunks(halftimeUpserts, 150)) {
+        const { error } = await db.from("match_statistics").upsert(batch, { onConflict: "match_id,team_id" });
+        if (error) throw new Error(leagueSource.name + " OpenLigaDB devre skorları kaydedilemedi: " + error.message);
+        openLigaHalftimeRowsUpserted += batch.length;
+      }
+    }
 
     // Free supplemental fixture source for the 2026/27 Süper Lig and Primeira Liga gaps.
     // The published dataset is for informational, non-commercial use; attribution is documented.
@@ -723,7 +808,8 @@ Deno.serve(async (req: Request) => {
       events_seen: seen, events_inserted: inserted, events_updated: updated,
       details: {
         source, team_count: teams.length, saved_match_count: matchRows.length,
-        statistics_rows_upserted: statisticsRowsUpserted, goal_events_upserted: goalEventsUpserted,
+        statistics_rows_upserted: statisticsRowsUpserted,
+        openligadb_halftime_rows_upserted: openLigaHalftimeRowsUpserted, goal_events_upserted: goalEventsUpserted,
         player_availability_upserted: playerAvailabilityUpserted,
         supplemental_source: "open-matchday (non-commercial; attribution in README)",
         statistics_competitions: ["Süper Lig","Primeira Liga","Premier League","La Liga","Bundesliga","Serie A","Ligue 1","Eredivisie","UEFA Champions League","UEFA Europa League","UEFA Conference League"],
