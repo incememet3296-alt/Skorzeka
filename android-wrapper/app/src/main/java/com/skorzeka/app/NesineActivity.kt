@@ -8,6 +8,8 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.net.Uri
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -32,7 +34,24 @@ class NesineActivity : Activity() {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return false
+                    // Keep Nesine navigation inside this WebView; never launch external app schemes.
+                    return when (uri.scheme?.lowercase()) {
+                        "https", "http" -> false
+                        else -> {
+                            Toast.makeText(this@NesineActivity, "Nesine bağlantısı uygulama içinde tutuldu.", Toast.LENGTH_SHORT).show()
+                            true
+                        }
+                    }
+                }
+                @Deprecated("Deprecated for API compatibility")
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                    val uri = runCatching { Uri.parse(url ?: "") }.getOrNull() ?: return true
+                    return uri.scheme?.lowercase() !in listOf("https", "http")
+                }
+            }
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
@@ -94,7 +113,9 @@ class NesineActivity : Activity() {
                 '[class*="kupon" i]', '[id*="kupon" i]',
                 '[class*="coupon" i]', '[id*="coupon" i]',
                 '[class*="betslip" i]', '[id*="betslip" i]',
-                '[class*="bet-slip" i]', '[id*="bet-slip" i]'
+                '[class*="bet-slip" i]', '[id*="bet-slip" i]',
+                '[aria-label*="kupon" i]', '[data-testid*="coupon" i]',
+                '[data-testid*="bet-slip" i]'
               ].join(',');
               const candidates = Array.from(document.querySelectorAll(selectors))
                 .filter(visible)
