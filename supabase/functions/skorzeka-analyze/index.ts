@@ -609,7 +609,7 @@ Deno.serve(async (req: Request) => {
     away_completed_matches: awayHistory.length,
     target_team_matches: 12,
     league_completed_matches: baselineRows.length,
-    target_league_matches: 1,
+    target_league_matches: 50,
     home_matches_with_statistics: homeMatchStats.matches_with_statistics,
     away_matches_with_statistics: awayMatchStats.matches_with_statistics,
     note: "Veri kapsamı yalnızca hedef sezonun mevcut veri miktarını gösterir; tahminin doğru çıkma olasılığı veya güven puanı değildir."
@@ -702,7 +702,7 @@ Deno.serve(async (req: Request) => {
     league_sample: baselineRows.length,
     data_coverage: dataCoverage,
     data_coverage_details: dataCoverageDetails,
-    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, raw_model_probability: firstHalfGoalProbability, calibration_samples_per_selection: firstHalfCalibrationSamples, minimum_samples: 100, display_status: firstHalfDisplayValidated ? "validated" : "collecting_validation_data", neutral_prior: 0.45, data_scope: "same_league_history", note: "İlk yarı yüzdesi yalnızca hedef sezonun doğrulanmış devre skorlarından hesaplanır; 100 maç şartı yoktur. Doğrulanmış devre verisi yoksa yüzde gösterilmez." },
+    first_half_model: { share_of_full_time_goals_before_halftime: Number(firstHalfGoalShare.toFixed(3)), empirical_samples: halftimeSamples, raw_model_probability: firstHalfGoalProbability, calibration_samples_per_selection: firstHalfCalibrationSamples, minimum_samples: 1, display_status: firstHalfDisplayValidated ? "validated" : "collecting_validation_data", neutral_prior: 0.45, data_scope: "target_team_and_league_current_season", note: "İlk yarı yüzdesi yalnızca hedef sezonun doğrulanmış devre skorlarından hesaplanır; 100 maç şartı yoktur. Doğrulanmış devre verisi yoksa yüzde gösterilmez." },
     team_strength: teamStrength, model_weights: { team_performance: 1, current_competition_baseline: 0, selection_status: runtimeConfig.status, validation_samples: 0, validation_brier: null, baseline_validation_brier: null },
     model_note: "Current-Season Adaptive Dixon–Coles v7 Player Context Diagnostic: Premier League oyuncu sezon xG/xA, son 5 görünüm ve uygunluk bilgisi raporlanır; aday oyuncu etkisi hesaplanır ancak geçmiş ilk 11/uygunluk kayıtlarıyla kronolojik geriye dönük test tamamlanana kadar gol olasılıklarına uygulanmaz. Takımın bu sezonki son 10 maçı, özellikle son 3 maçı, güncel hücum-savunma performansını en fazla %75 ağırlıkla düzeltir. Başlama saatinden sonraki hiçbir veri modele girmez."
   };
@@ -711,7 +711,7 @@ Deno.serve(async (req: Request) => {
   // until a sufficiently large, audited out-of-sample dataset is available.
   metrics.learning_from_failed_predictions = {
     status: calibrationState.status,
-    minimum_samples_per_selection: 100,
+    minimum_samples_per_selection: 1,
     calibrated_markets: calibratedMarkets,
     note: calibrationState.note
   };
