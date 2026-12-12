@@ -308,11 +308,17 @@ Deno.serve(async (req: Request) => {
   let halftimeWeighted = 0, halftimeWeightSum = 0, halftimeSamples = 0;
   for (const [matchId, rows] of halftimeRowsByMatch) {
     const historyMatch: any = historyById.get(matchId);
-    const uniqueTeams = new Set(rows.map((row: any) => row.team_id));
-    if (!historyMatch || uniqueTeams.size < 2 || rows.length < 2) continue;
-    const halftimeTotal = rows.reduce((sum: number, row: any) => sum + Number(row.stats?.halftime_goals || 0), 0);
+    if (!historyMatch) continue;
+    const homeRow = rows.find((row: any) => row.team_id === historyMatch.home_team_id);
+    const awayRow = rows.find((row: any) => row.team_id === historyMatch.away_team_id);
+    const homeHt = homeRow?.stats?.halftime_goals;
+    const awayHt = awayRow?.stats?.halftime_goals;
+    // Never interpret a missing halftime value as zero: both teams need verified data.
+    if (homeHt === null || homeHt === undefined || awayHt === null || awayHt === undefined ||
+        !Number.isFinite(Number(homeHt)) || !Number.isFinite(Number(awayHt))) continue;
+    const halftimeTotal = Number(homeHt) + Number(awayHt);
     const fullTimeTotal = Number(historyMatch.home_score) + Number(historyMatch.away_score);
-    if (!Number.isFinite(halftimeTotal) || fullTimeTotal <= 0) continue;
+    if (!Number.isFinite(halftimeTotal) || fullTimeTotal <= 0 || halftimeTotal > fullTimeTotal) continue;
     const days = Math.max(0, (targetKickoffMs - new Date(historyMatch.kickoff_at).getTime()) / 86400000);
     const weight = Math.pow(0.5, days / 210);
     halftimeWeighted += (halftimeTotal / fullTimeTotal) * weight;
