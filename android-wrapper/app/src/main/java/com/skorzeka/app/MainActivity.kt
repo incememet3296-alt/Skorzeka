@@ -66,7 +66,15 @@ class MainActivity : Activity() {
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 private fun isSkorzeHost(url: String?): Boolean {
-                    return try { android.net.Uri.parse(url).host == "skorzeka-one.vercel.app" } catch (_: Exception) { false }
+                    return try {
+                        val host = android.net.Uri.parse(url).host?.lowercase()
+                        host in setOf(
+                            "skorzeka-one.vercel.app",
+                            "skorzeka-incememet3296-alts-projects.vercel.app",
+                            "skorzeka-git-main-incememet3296-alts-projects.vercel.app",
+                            "skorzeka-fc5mefrvc-incememet3296-alts-projects.vercel.app"
+                        )
+                    } catch (_: Exception) { false }
                 }
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     if (isSkorzeHost(url)) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
