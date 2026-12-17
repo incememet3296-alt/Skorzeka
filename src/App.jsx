@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./lib/supabase";
 import MatchCenter from "./components/MatchCenter.jsx";
+import HomeWinOver25 from "./components/HomeWinOver25.jsx";
 import ModelPerformance from "./components/ModelPerformance.jsx";
 import PostMatchReview from "./components/PostMatchReview.jsx";
 import LiveCenter from "./components/LiveCenter.jsx";
@@ -19,6 +20,7 @@ const nav = [
     { id: "overview", label: "Genel Bakış", icon: Home },
     { id: "matches", label: "Maç Merkezi", icon: CalendarDays },
     { id: "prematch", label: "Maç Analizi", icon: ScanSearch },
+    { id: "homewin25", label: "1 + 2.5 ÜST Maçları", icon: Goal },
     { id: "external", label: "Nesine ve Harici Maç Analizi", icon: ScanSearch },
     { id: "live", label: "Canlı Takip", icon: Radio },
     { id: "postmatch", label: "Maç Sonrası", icon: ClipboardCheck }
@@ -346,6 +348,7 @@ function App() {
         </>}
         {active === "admin" && isAdmin && <AdminDashboard data={adminData} loading={adminLoading} error={adminError} onRefresh={() => setAdminRefresh(value => value + 1)}/>}
         {(active === "matches" || active === "prematch" || active === "saved") && <MatchCenter isAdmin={isAdmin} mode={active} />}
+        {active === "homewin25" && <HomeWinOver25 />}
         {active === "external" && <BettingBrowser externalPage={externalPage} />}
         {active === "live" && <LiveCenter />}
         {active === "postmatch" && <PostMatchReview />}
