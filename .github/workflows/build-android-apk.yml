@@ -18,6 +18,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node.js and bundle the web application
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build web assets for the Android WebView
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          mkdir -p android-wrapper/app/src/main/assets
+          cp -R dist/. android-wrapper/app/src/main/assets/
+          test -s android-wrapper/app/src/main/assets/index.html
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -40,6 +53,7 @@ jobs:
           APK="android-wrapper/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           unzip -l "$APK" | grep -q 'classes.dex'
+          unzip -l "$APK" | grep -q 'assets/index.html'
           sha256sum "$APK"
 
       - name: Upload APK artifact
