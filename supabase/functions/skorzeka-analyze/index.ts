@@ -563,7 +563,7 @@ Deno.serve(async (req: Request) => {
     return Math.max(0, p);
   };
   const matrix: number[][] = [];
-  let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0;
+  let total = 0, homeWin = 0, draw = 0, awayWin = 0, over25 = 0, btts = 0, homeWinOver25 = 0;
   const maxGoals = 12;
   for (let hg = 0; hg <= maxGoals; hg++) {
     matrix[hg] = [];
@@ -575,7 +575,7 @@ Deno.serve(async (req: Request) => {
   for (let hg = 0; hg <= maxGoals; hg++) for (let ag = 0; ag <= maxGoals; ag++) {
     const p = matrix[hg][ag] / total;
     if (hg > ag) homeWin += p; else if (hg === ag) draw += p; else awayWin += p;
-    if (hg + ag >= 3) over25 += p;
+    if (hg + ag >= 3) { over25 += p; if (hg > ag) homeWinOver25 += p; }
     if (hg > 0 && ag > 0) btts += p;
   }
 
@@ -672,6 +672,7 @@ Deno.serve(async (req: Request) => {
   let summary = homeTeam.name + " - " + awayTeam.name + ": " + scores[0].score + " en olası skor.";
   const metrics = {
     model_learning: { runtime: runtimeConfig, parameter_source: learnedConfig ? "chronological_holdout_selected" : "safe_defaults" },
+    home_win_over_2_5: { probability_percent: Number((homeWinOver25 * 100).toFixed(2)), method: "joint_score_matrix_sum", note: "Ev sahibi galibiyeti ve toplam gol >= 3 koşullarını birlikte sağlayan skor olasılıklarının toplamı." },
     expected_goals: { home: Number((teamModelWeight * lambdaHome + (1 - teamModelWeight) * leagueHome).toFixed(2)), away: Number((teamModelWeight * lambdaAway + (1 - teamModelWeight) * leagueAway).toFixed(2)), source: "Sağlayıcı xG verisi değil; yalnızca hedef 2026/27 sezonundaki takım maçları ve aynı sezonun lig gol ortalamasından öğrenilmiş hücum/savunma gücü." },
     recent_form: { home: { matches: homeHistory.length, venue_matches: homeVenueHistory.length, venue_split_used: useHomeVenue, goals_for: Number(h.gf.toFixed(2)), goals_against: Number(h.ga.toFixed(2)) }, away: { matches: awayHistory.length, venue_matches: awayVenueHistory.length, goals_for: Number(a.gf.toFixed(2)), goals_against: Number(a.ga.toFixed(2)) } },
     current_season_form: {
