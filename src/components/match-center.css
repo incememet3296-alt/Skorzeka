@@ -59,12 +59,24 @@
 .mc-score-grid-row>strong{text-align:right;font-size:9px;color:#9edcc9;font-variant-numeric:tabular-nums}
 .mc-score-grid-note{display:block;margin-top:9px}
 @media(max-width:420px){.mc-score-grid-list{grid-template-columns:1fr}.mc-score-grid-heading{align-items:flex-start;flex-direction:column;gap:3px}}
-
-.mc-score-matrix-wrap{margin-top:12px;overflow-x:auto}
-.mc-score-matrix-wrap> b{display:block;margin-bottom:7px;font-size:9px;letter-spacing:.06em;color:#c7d8e8}
-.mc-score-matrix{display:grid;grid-template-columns:42px repeat(13,minmax(38px,1fr));gap:3px;min-width:575px}
-.mc-score-matrix-corner,.mc-score-matrix-head,.mc-score-matrix-cell{display:flex;align-items:center;justify-content:center;min-height:31px;border-radius:5px;background:#182838}
-.mc-score-matrix-corner{font-size:7px;color:#8298ad}
-.mc-score-matrix-head{font-size:9px;font-weight:700;color:#9eb3c7;background:#203246}
-.mc-score-matrix-cell b{font-size:8px;font-variant-numeric:tabular-nums;color:#c1d8d0}
-.mc-score-matrix-cell.draw{background:#203b38}
+ 
+/* Telefon ekranında yatay taşmayı engelle; analiz kartlarını kullanılabilir genişliğe sığdır. */
+.match-center,.mc-match,.mc-report,.mc-report *{min-width:0;max-width:100%}
+.mc-match,.mc-report{overflow-wrap:anywhere}
+.mc-top-score{flex-wrap:wrap}
+.mc-top-score small{flex:1 1 100%}
+.mc-top-score span{margin-left:auto}
+.mc-analysis-markets>div{min-width:0;overflow-wrap:anywhere}
+.mc-analysis-markets span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:520px){
+  .mc-report{padding:10px}
+  .mc-probs{gap:5px}
+  .mc-probs>div{padding:8px 4px}
+  .mc-probs b{font-size:16px}
+  .mc-analysis-markets{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mc-analysis-markets>div{padding:8px;gap:5px}
+  .mc-analysis-markets span{font-size:8px}
+  .mc-analysis-markets b{font-size:11px}
+  .mc-top-score{gap:7px;padding:10px}
+  .mc-score-grid-list{grid-template-columns:minmax(0,1fr)}
+}
