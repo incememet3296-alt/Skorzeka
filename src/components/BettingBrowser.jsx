@@ -288,10 +288,27 @@ export default function BettingBrowser({ externalPage = null }) {
       const fixture = candidates[0].fixture;
       const result = await analyzeOne({ fixture });
       if (cancelled) return;
+      const { data: captureResult, error: captureError } = await supabase.functions.invoke("skorzeka-save-external-page", {
+        body: {
+          match_id: fixture.id,
+          source_page: {
+            source: sourcePage.source,
+            title: sourcePage.title,
+            url: sourcePage.url,
+            captured_at: sourcePage.captured_at,
+            headings: sourcePage.headings || [],
+            text: sourcePage.text || ""
+          },
+          parsed_stats: readPageStats(sourcePage.text)
+        }
+      });
+      if (captureError) throw captureError;
+      if (!captureResult?.success) throw new Error(captureResult?.error || "Kaynak sayfası verileri kaydedilemedi.");
+      if (cancelled) return;
       const leagueResult = await supabase.from("leagues").select("name").eq("id", fixture.league_id).maybeSingle();
       if (cancelled) return;
-      setSourceAnalysis({ teams, fixture, competition: leagueResult.data?.name || "Lig bilgisi yok", result });
-      setSourceAnalysisStatus("Fikstür doğrulandı ve SKORZE AI model analizi tamamlandı.");
+      setSourceAnalysis({ teams, fixture, competition: leagueResult.data?.name || "Lig bilgisi yok", result, capture: captureResult });
+      setSourceAnalysisStatus("Maç analizi tamamlandı. Görünen sayfa verileri maç kaydına kalıcı olarak kaydedildi (" + captureResult.statistics_saved + " istatistik alanı).");
     };
     runSourceAnalysis().catch(error => {
       if (!cancelled) setSourceAnalysisStatus(error?.message || "Model analizi tamamlanamadı.");
