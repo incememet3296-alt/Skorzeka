@@ -286,8 +286,7 @@ export default function BettingBrowser({ externalPage = null }) {
         return;
       }
       const fixture = candidates[0].fixture;
-      const result = await analyzeOne({ fixture });
-      if (cancelled) return;
+      setSourceAnalysisStatus("Maç eşleşti. Görünen sayfa verileri önce güvenli biçimde kaydediliyor...");
       const { data: captureResult, error: captureError } = await supabase.functions.invoke("skorzeka-save-external-page", {
         body: {
           match_id: fixture.id,
@@ -297,13 +296,17 @@ export default function BettingBrowser({ externalPage = null }) {
             url: sourcePage.url,
             captured_at: sourcePage.captured_at,
             headings: sourcePage.headings || [],
+            stat_rows: sourcePage.stat_rows || [],
             text: sourcePage.text || ""
           },
-          parsed_stats: readPageStats(sourcePage.text)
+          parsed_stats: readPageStats([sourcePage.text || "", ...(sourcePage.stat_rows || [])].join("\n"))
         }
       });
       if (captureError) throw captureError;
       if (!captureResult?.success) throw new Error(captureResult?.error || "Kaynak sayfası verileri kaydedilemedi.");
+      if (cancelled) return;
+      setSourceAnalysisStatus("Sayfa verileri kaydedildi (" + captureResult.statistics_saved + " istatistik alanı). Şimdi maç modeli çalıştırılıyor...");
+      const result = await analyzeOne({ fixture });
       if (cancelled) return;
       const leagueResult = await supabase.from("leagues").select("name").eq("id", fixture.league_id).maybeSingle();
       if (cancelled) return;
