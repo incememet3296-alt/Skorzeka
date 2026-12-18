@@ -75,24 +75,21 @@ class MatchSourceActivity : Activity() {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             webChromeClient = WebChromeClient()
+            addJavascriptInterface(PageBridge(), "SkorzePageBridge")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
                     analyzeButton.visibility = android.view.View.GONE
-                    if (!isAllowedSourceHost(android.net.Uri.parse(url ?: "").host)) {
-                        view?.removeJavascriptInterface("SkorzePageBridge")
-                    }
+                    // Keep bridge attached across SPA navigation; callback validates URL.
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (isAllowedSourceHost(android.net.Uri.parse(url ?: "").host)) {
-                        view?.addJavascriptInterface(PageBridge(), "SkorzePageBridge")
                         analyzeButton.visibility = android.view.View.VISIBLE
                         analyzeButton.isEnabled = true
                         analyzeButton.text = "⚡ Bu maçı analiz et"
                     } else {
-                        view?.removeJavascriptInterface("SkorzePageBridge")
                         analyzeButton.visibility = android.view.View.GONE
                     }
                 }
@@ -131,18 +128,24 @@ class MatchSourceActivity : Activity() {
         analyzeButton.text = "Veriler okunuyor..."
         val script = """
             (function() {
+              if (document.readyState === 'loading' || !document.body) return 'page_not_ready';
+              if (!/^https:\/\//i.test(location.href)) return 'unsupported_url';
+              var visibleText = (document.body.innerText || document.body.textContent || '').trim();
+              if (visibleText.length < 30) return 'content_not_ready';
               var payload = {
                 source: ${org.json.JSONObject.quote(sourceName)},
                 title: document.title || '',
                 url: location.href,
                 captured_at: new Date().toISOString(),
-                headings: Array.from(document.querySelectorAll('h1,h2,[role="heading"]'))
+                headings: Array.from(document.querySelectorAll('h1,h2,h3,[role="heading"]'))
                   .map(function(n){ return (n.innerText || n.textContent || '').trim(); })
-                  .filter(Boolean).slice(0, 40),
+                  .filter(Boolean).slice(0, 50),
+                stat_rows: Array.from(document.querySelectorAll('[role="row"],[data-testid*="stat"],[class*="stat"]'))
+                  .map(function(n){ return (n.innerText || n.textContent || '').trim(); })
+                  .filter(function(t){ return t.length > 2 && t.length < 500; }).slice(0, 120),
                 json_ld: Array.from(document.querySelectorAll('script[type="application/ld+json"]'))
                   .map(function(n){ return n.textContent || ''; }).slice(0, 12),
-                text: ((document.body && (document.body.innerText || document.body.textContent)) || '')
-                  .slice(0, 60000)
+                text: visibleText.slice(0, 60000)
               };
               if (window.SkorzePageBridge && window.SkorzePageBridge.sendPage) {
                 window.SkorzePageBridge.sendPage(JSON.stringify(payload));
@@ -152,10 +155,17 @@ class MatchSourceActivity : Activity() {
             })();
         """.trimIndent()
         webView.evaluateJavascript(script) { result ->
-            if (result?.contains("bridge_missing") == true) {
+            val value = result?.trim('"')
+            if (value != "sent") {
                 analyzeButton.isEnabled = true
                 analyzeButton.text = "⚡ Bu maçı analiz et"
-                Toast.makeText(this, "Sayfa henüz hazır değil. Birkaç saniye sonra tekrar dene.", Toast.LENGTH_LONG).show()
+                val message = when (value) {
+                    "bridge_missing" -> "Aktarım bağlantısı kurulamadı. Sayfayı yenileyip tekrar dene."
+                    "page_not_ready", "content_not_ready" -> "Maç verileri henüz yüklenmedi. Birkaç saniye sonra tekrar dene."
+                    "unsupported_url" -> "Bu sayfa desteklenen güvenli kaynaklardan değil."
+                    else -> "Sayfa verileri okunamadı. Sayfayı yenileyip tekrar dene."
+                }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -163,6 +173,7 @@ class MatchSourceActivity : Activity() {
     inner class PageBridge {
         @JavascriptInterface
         fun sendPage(payload: String) {
+            if (!isAllowedSourceHost(android.net.Uri.parse(webView.url ?: "").host)) return
             runOnUiThread {
                 try {
                     getSharedPreferences("skorze_bridge", MODE_PRIVATE).edit()
