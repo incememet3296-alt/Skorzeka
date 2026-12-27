@@ -123,7 +123,15 @@ class NesineActivity : Activity() {
               return JSON.stringify({
                 url: String(location.href || ''),
                 title: String(document.title || ''),
-                text: String(document.body ? document.body.innerText : '').slice(0, 12000),
+                text: (function() {
+                  const raw = String(document.body ? document.body.innerText : '');
+                  return raw.split('\\n')
+                    .filter(line => !/(bakiye|hesap bakiyesi|para yatır|para çek|ad soyad|e-posta|telefon|tc kimlik|üyelik no|kuponlarım)/i.test(line))
+                    .join('\\n')
+                    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[e-posta gizlendi]')
+                    .replace(/(?:\\+?90|0)?5\\d{9}/g, '[telefon gizlendi]')
+                    .slice(0, 12000);
+                })(),
                 capturedAt: new Date().toISOString()
               });
             })();
