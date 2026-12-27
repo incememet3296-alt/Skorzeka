@@ -107,10 +107,18 @@ function readPageStats(text) {
 }
 
 function extractPageTeams(page) {
-  const candidates = [page?.title, ...(page?.headings || [])].filter(Boolean);
+  const textLines = String(page?.text || "").split(/\r?\n/).map(value => value.trim()).filter(Boolean).slice(0, 40);
+  const candidates = [page?.title, ...(page?.headings || []), ...textLines].filter(Boolean);
   for (const value of candidates) {
-    const match = String(value).match(/^(.{2,65}?)\s+(?:vs?\.?|versus|[-–—])\s+(.{2,65}?)(?:\s*[|·].*)?$/i);
-    if (match) return { home: match[1].trim(), away: match[2].trim() };
+    const cleaned = String(value)
+      .replace(/\s*[|·].*$/, "")
+      .replace(/\s+(?:live score|canlı skor|h2h|head to head|lineups|kadrolar|statistics|istatistikler).*$/i, "")
+      .trim();
+    const match = cleaned.match(/^(.{2,65}?)\s+(?:vs?\.?|versus|[-–—])\s+(.{2,65}?)$/i);
+    if (!match) continue;
+    const home = match[1].replace(/\s+\d+\s*$/, "").trim();
+    const away = match[2].replace(/^\d+\s+/, "").trim();
+    if (home.length >= 2 && away.length >= 2 && nameScore(home, away) < 1) return { home, away };
   }
   return null;
 }
@@ -262,13 +270,20 @@ export default function BettingBrowser({ externalPage = null }) {
       }
       const now = new Date();
       const weekEnd = getWeekEnd();
-      const { data: fixtures, error: fixtureError } = await supabase.from("matches")
-        .select("id,league_id,home_team_id,away_team_id,kickoff_at,status")
-        .eq("status", "scheduled").gt("kickoff_at", now.toISOString())
-        .lt("kickoff_at", weekEnd.toISOString()).order("kickoff_at", { ascending: true }).limit(600);
-      if (fixtureError) throw fixtureError;
-      if (!fixtures?.length) {
-        setSourceAnalysisStatus("Bu haftanın başlamamış kayıtlı fikstüründe eşleşme yok. Kaynak sayfası istatistikleri gösteriliyor; model tahmini oluşturulmadı.");
+      const liveWindowStart = new Date(now.getTime() - 18 * 60 * 60 * 1000);
+      const [scheduledResult, liveResult] = await Promise.all([
+        supabase.from("matches").select("id,league_id,home_team_id,away_team_id,kickoff_at,status")
+          .eq("status", "scheduled").gt("kickoff_at", now.toISOString())
+          .lt("kickoff_at", weekEnd.toISOString()).order("kickoff_at", { ascending: true }).limit(600),
+        supabase.from("matches").select("id,league_id,home_team_id,away_team_id,kickoff_at,status")
+          .in("status", ["live", "halftime"]).gte("kickoff_at", liveWindowStart.toISOString())
+          .lte("kickoff_at", now.toISOString()).order("kickoff_at", { ascending: false }).limit(300)
+      ]);
+      if (scheduledResult.error) throw scheduledResult.error;
+      if (liveResult.error) throw liveResult.error;
+      const fixtures = [...(scheduledResult.data || []), ...(liveResult.data || [])];
+      if (!fixtures.length) {
+        setSourceAnalysisStatus("Bu haftanın başlamamış veya şu anda canlı olan kayıtlı fikstüründe eşleşme yok. Kaynak verileri saklandı; doğrulanmamış maç için tahmin üretilmedi.");
         return;
       }
       const teamIds = [...new Set(fixtures.flatMap(f => [f.home_team_id, f.away_team_id]).filter(Boolean))];
@@ -305,13 +320,20 @@ export default function BettingBrowser({ externalPage = null }) {
       if (captureError) throw captureError;
       if (!captureResult?.success) throw new Error(captureResult?.error || "Kaynak sayfası verileri kaydedilemedi.");
       if (cancelled) return;
-      setSourceAnalysisStatus("Sayfa verileri kaydedildi (" + captureResult.statistics_saved + " istatistik alanı). Şimdi maç modeli çalıştırılıyor...");
+      if (["live", "halftime"].includes(fixture.status)) {
+        const leagueResult = await supabase.from("leagues").select("name").eq("id", fixture.league_id).maybeSingle();
+        if (cancelled) return;
+        setSourceAnalysis({ teams, fixture, competition: leagueResult.data?.name || "Lig bilgisi yok", capture: captureResult, live: true });
+        setSourceAnalysisStatus("Canlı maç doğrulandı. Görünen istatistikler kaydedildi (" + captureResult.statistics_saved + " alan). V7 şu anda yalnızca maç öncesi tahmin üretir; canlı olasılık gösterilmedi.");
+        return;
+      }
+      setSourceAnalysisStatus("Sayfa verileri kaydedildi (" + captureResult.statistics_saved + " istatistik alanı). V7 maç öncesi analizi çalıştırılıyor...");
       const result = await analyzeOne({ fixture });
       if (cancelled) return;
       const leagueResult = await supabase.from("leagues").select("name").eq("id", fixture.league_id).maybeSingle();
       if (cancelled) return;
       setSourceAnalysis({ teams, fixture, competition: leagueResult.data?.name || "Lig bilgisi yok", result, capture: captureResult });
-      setSourceAnalysisStatus("Maç analizi tamamlandı. Görünen sayfa verileri maç kaydına kalıcı olarak kaydedildi (" + captureResult.statistics_saved + " istatistik alanı).");
+      setSourceAnalysisStatus("Maç öncesi V7 analizi tamamlandı. Kaynak istatistikleri ayrıca arşivlendi; model olasılıklarına doğrudan katılmadı.");
     };
     runSourceAnalysis().catch(error => {
       if (!cancelled) setSourceAnalysisStatus(error?.message || "Model analizi tamamlanamadı.");
@@ -383,6 +405,11 @@ export default function BettingBrowser({ externalPage = null }) {
         <small className="muted">Kaynak sayfasında görünen değerlerdir; veri alınamayan alanlar tahmin edilmez.</small>
       </div>
       {sourceAnalysisStatus && <div className="muted" style={{fontSize:13,marginTop:12}}>{sourceAnalysisStatus}</div>}
+      {sourceAnalysis?.live && <div style={{marginTop:14,padding:14,borderRadius:10,border:"1px solid var(--border,#293344)"}}>
+        <div className="eyebrow">SKORZE AI · CANLI MAÇ VERİSİ</div>
+        <b>{sourceAnalysis.teams.home} – {sourceAnalysis.teams.away}</b>
+        <p className="muted" style={{fontSize:13,margin:"8px 0 0"}}>Canlı karşılaşma eşleştirildi ve kaynakta görünen istatistikler arşivlendi. Maç öncesi V7 yüzdeleri canlı tahmin olarak gösterilmez.</p>
+      </div>}
       {sourceAnalysis?.result?.probabilities && <div style={{marginTop:14,padding:14,borderRadius:10,border:"1px solid var(--border,#293344)"}}>
         <div className="eyebrow">SKORZE AI · V7 MODEL TAHMİNİ</div>
         <b>{sourceAnalysis.teams.home} – {sourceAnalysis.teams.away}</b>
