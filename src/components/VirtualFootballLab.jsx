@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Activity, AlertTriangle, ArrowUpRight, Database, RefreshCw, ShieldCheck, CloudUpload, Target } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpRight, Database, RefreshCw, CloudUpload, Target } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
 function readNativeSnapshots() {
@@ -29,7 +29,7 @@ function numberFromOdds(value) {
 }
 
 function oddsFromLines(lines, start, end, matchLine) {
-  const chunk = lines.slice(start, end).join(" | ");
+  const chunk = lines.slice(start, end).join(" ");
   const explicit = chunk.match(/\b1\s*[:：-]?\s*(\d{1,2}(?:[.,]\d{1,3})?)\s+(?:X|0)\s*[:：-]?\s*(\d{1,2}(?:[.,]\d{1,3})?)\s+2\s*[:：-]?\s*(\d{1,2}(?:[.,]\d{1,3})?)/i);
   if (explicit) {
     const values = explicit.slice(1).map(numberFromOdds);
