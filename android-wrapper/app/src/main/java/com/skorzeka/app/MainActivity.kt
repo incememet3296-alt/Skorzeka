@@ -27,6 +27,11 @@ class MainActivity : Activity() {
             }
         }
 
+        @JavascriptInterface
+        fun getNesineCapture(): String {
+            return getSharedPreferences("skorze_nesine_capture", MODE_PRIVATE)
+                .getString("snapshots", "[]") ?: "[]"
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
