@@ -5,7 +5,6 @@ import HomeWinOver25 from "./components/HomeWinOver25.jsx";
 import ModelPerformance from "./components/ModelPerformance.jsx";
 import PostMatchReview from "./components/PostMatchReview.jsx";
 import LiveCenter from "./components/LiveCenter.jsx";
-import VirtualFootballLab from "./components/VirtualFootballLab.jsx";
 import {
   Activity, ArrowUpRight, BarChart3, Bell, CalendarDays, ChevronDown,
   ChevronRight, CircleHelp, Clock3, Database, Filter, Gauge, Goal,
@@ -22,7 +21,6 @@ const nav = [
     { id: "prematch", label: "Maç Analizi", icon: ScanSearch },
     { id: "homewin25", label: "1 + 2.5 ÜST Maçları", icon: Goal },
     { id: "live", label: "Canlı Takip", icon: Radio },
-    { id: "virtual", label: "Sanal Futbol Laboratuvarı", icon: BrainCircuit },
     { id: "postmatch", label: "Maç Sonrası", icon: ClipboardCheck }
   ]},
   { section: "İÇGÖRÜ & MODEL", items: [
@@ -336,7 +334,6 @@ function App() {
         {(active === "matches" || active === "prematch" || active === "saved") && <MatchCenter isAdmin={isAdmin} mode={active} />}
         {active === "homewin25" && <HomeWinOver25 />}
         {active === "live" && <LiveCenter />}
-        {active === "virtual" && <VirtualFootballLab />}
         {active === "postmatch" && <PostMatchReview />}
         {active === "accuracy" && <ModelPerformance isAdmin={isAdmin} />}
         {active === "insights" && <><PageTitle eyebrow="DATA & MODEL LAB / 06" title="Veri" accent="laboratuvarı." desc="Kaynakların kalitesini, model metodolojisini ve veri güvenliğini tek merkezden yönet."/><div className="tabs">{["overview","sources","models","quality"].map((t,i)=><button className={analysisTab===t?"active":""} onClick={()=>setAnalysisTab(t)} key={t}>{["Genel bakış","Veri kaynakları","Modeller","Veri kalitesi"][i]}</button>)}</div>{analysisTab==="overview" && <div className="feature-grid"><div className="feature"><Database/><b>Veri katmanı</b><small>Fikstür, bu sezon maçları ve takım performansı</small></div><div className="feature"><BrainCircuit/><b>Model katmanı</b><small>Poisson + Dixon–Coles · güncel sezon takım gücü ve lig tabanlı model</small></div><div className="feature"><ShieldCheck/><b>Güven katmanı</b><small>Veri yeterliliği, sonuç doğrulama ve model ölçümü</small></div></div>}{analysisTab==="sources" && <div className="surface">
