@@ -234,7 +234,8 @@ export default function BettingBrowser({ externalPage = null }) {
     const fixture = item.fixture;
     const { data: cached, error: cachedError } = await supabase.from("analysis_runs")
       .select("id,match_id,model_name,analysis_type,summary,probabilities,metrics,confidence,status,created_at")
-      .eq("match_id", fixture.id).not("probabilities", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      .eq("match_id", fixture.id).eq("model_name", "SKORZE AI Current-Season Adaptive Dixon-Coles v7 Player Context Diagnostic")
+      .not("probabilities", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (cachedError) throw cachedError;
     let report = cached;
     if (!report) {
