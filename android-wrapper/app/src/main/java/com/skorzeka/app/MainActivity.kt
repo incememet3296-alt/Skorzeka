@@ -16,6 +16,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Remove locally cached page captures from the retired Nesine feature.
+        getSharedPreferences("skorze_nesine_capture", MODE_PRIVATE).edit().clear().apply()
         window.statusBarColor = android.graphics.Color.rgb(8, 17, 31)
         window.navigationBarColor = android.graphics.Color.rgb(8, 17, 31)
 
