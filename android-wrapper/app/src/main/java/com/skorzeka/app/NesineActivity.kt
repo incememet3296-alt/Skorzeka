@@ -116,33 +116,50 @@ class NesineActivity : Activity() {
         }
     }
 
-    private fun captureVisiblePageText(showToast: Boolean = false) {
-        if (!::webView.isInitialized) return
+    private fun captureVisiblePageText(showToast: Boolean = false, retry: Int = 0) {
+        if (!::webView.isInitialized || isFinishing) return
+        // Use a newline regex rather than an escaped "\\n" string. The old
+        // split treated the entire page as one line; a single account-menu
+        // word such as "bakiye" then caused the whole page to be discarded.
         val script = """
             (function() {
+              const root = document.body || document.documentElement;
+              const raw = String((root && (root.innerText || root.textContent)) || '');
+              const lines = raw.replace(/\\r/g, '').split(/\\n+/);
+              const safeLines = lines.filter(line =>
+                !/^\\s*(bakiye|hesap bakiyesi|para yatırma|para çekme|ad soyad|e-posta|telefon|tc kimlik|üyelik no)\\s*[:：]/i.test(line)
+              );
+              const text = safeLines.join('\\n')
+                .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[e-posta gizlendi]')
+                .replace(/(?:\\+?90|0)?5\\d{9}/g, '[telefon gizlendi]')
+                .trim().slice(0, 12000);
               return JSON.stringify({
                 url: String(location.href || ''),
                 title: String(document.title || ''),
-                text: (function() {
-                  const raw = String(document.body ? document.body.innerText : '');
-                  return raw.split('\\n')
-                    .filter(line => !/(bakiye|hesap bakiyesi|para yatır|para çek|ad soyad|e-posta|telefon|tc kimlik|üyelik no|kuponlarım)/i.test(line))
-                    .join('\\n')
-                    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[e-posta gizlendi]')
-                    .replace(/(?:\\+?90|0)?5\\d{9}/g, '[telefon gizlendi]')
-                    .slice(0, 12000);
-                })(),
+                text: text,
                 capturedAt: new Date().toISOString()
               });
             })();
         """.trimIndent()
         webView.evaluateJavascript(script) { encoded ->
             try {
-                val decoded = JSONTokener(encoded ?: "null").nextValue() as? String ?: return@evaluateJavascript
+                val decoded = JSONTokener(encoded ?: "null").nextValue() as? String
+                if (decoded.isNullOrBlank()) {
+                    if (retry < 4) {
+                        captureHandler.postDelayed({ captureVisiblePageText(showToast, retry + 1) }, 700L)
+                    } else if (showToast) {
+                        Toast.makeText(this, "Sayfa henüz yükleniyor veya okunabilir metin sunmuyor. Birkaç saniye sonra tekrar dene.", Toast.LENGTH_LONG).show()
+                    }
+                    return@evaluateJavascript
+                }
                 val snapshot = JSONObject(decoded)
-                val pageText = snapshot.optString("text")
+                val pageText = snapshot.optString("text").trim()
                 if (pageText.isBlank()) {
-                    if (showToast) Toast.makeText(this, "Henüz okunabilir sayfa metni bulunamadı.", Toast.LENGTH_SHORT).show()
+                    if (retry < 4) {
+                        captureHandler.postDelayed({ captureVisiblePageText(showToast, retry + 1) }, 700L)
+                    } else if (showToast) {
+                        Toast.makeText(this, "Sayfa açıldı ancak metin alanı boş. Sanal Futbol listesini ekranda açıp tekrar dene.", Toast.LENGTH_LONG).show()
+                    }
                     return@evaluateJavascript
                 }
                 val signature = (snapshot.optString("url") + "|" + pageText).hashCode()
@@ -160,9 +177,13 @@ class NesineActivity : Activity() {
                     .putString("snapshots", history.toString())
                     .putLong("last_capture_ms", System.currentTimeMillis())
                     .apply()
-                if (showToast) Toast.makeText(this, "Görünen sayfa metni kaydedildi. Maç ve sonuç alanları ayrıca doğrulanacak.", Toast.LENGTH_LONG).show()
+                if (showToast) Toast.makeText(this, "Sayfa metni yakalandı ve telefona kaydedildi.", Toast.LENGTH_LONG).show()
             } catch (_: Exception) {
-                if (showToast) Toast.makeText(this, "Sayfa verisi okunamadı.", Toast.LENGTH_SHORT).show()
+                if (retry < 4) {
+                    captureHandler.postDelayed({ captureVisiblePageText(showToast, retry + 1) }, 700L)
+                } else if (showToast) {
+                    Toast.makeText(this, "Sayfa metni çözümlenemedi. Sayfayı yenileyip tekrar dene.", Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
