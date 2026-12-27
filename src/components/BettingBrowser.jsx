@@ -374,7 +374,7 @@ export default function BettingBrowser({ externalPage = null }) {
   const completed = useMemo(() => matches.filter(m => m.status === "done").length, [matches]);
   const evaluatedSelections = useMemo(() => matches.filter(m => m.status === "done" && m.selection && Number.isFinite(Number(m.result?.probabilities?.[m.selection]))), [matches]);
 
-  const pageStats = useMemo(() => sourcePage ? readPageStats(sourcePage.text) : [], [sourcePage]);
+  const pageStats = useMemo(() => sourcePage ? readPageStats([sourcePage.text || "", ...(sourcePage.stat_rows || [])].join("\n")) : [], [sourcePage]);
   const pageTextLength = sourcePage?.text?.length || 0;
 
   return <div className="betting-browser-page">
