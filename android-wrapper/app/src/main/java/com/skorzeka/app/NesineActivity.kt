@@ -3,6 +3,8 @@ package com.skorzeka.app
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -14,9 +16,20 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 
 class NesineActivity : Activity() {
     private lateinit var webView: WebView
+    private val captureHandler = Handler(Looper.getMainLooper())
+    private var lastSnapshotHash: Int? = null
+    private val captureLoop = object : Runnable {
+        override fun run() {
+            if (::webView.isInitialized && !isFinishing) captureVisiblePageText()
+            captureHandler.postDelayed(this, 5_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,9 +48,13 @@ class NesineActivity : Activity() {
             settings.allowContentAccess = false
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    captureVisiblePageText()
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
-                    // Keep Nesine navigation inside this WebView; never launch external app schemes.
                     return when (uri.scheme?.lowercase()) {
                         "https", "http" -> false
                         else -> {
@@ -75,9 +92,9 @@ class NesineActivity : Activity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
-        val transfer = Button(this).apply {
-            text = "Kuponu aktar"
-            setOnClickListener { captureVisiblePageText() }
+        val capture = Button(this).apply {
+            text = "Veriyi yakala"
+            setOnClickListener { captureVisiblePageText(true) }
         }
         val close = Button(this).apply {
             text = "Kapat"
@@ -85,6 +102,7 @@ class NesineActivity : Activity() {
         }
         bar.addView(back)
         bar.addView(title)
+        bar.addView(capture)
         bar.addView(close)
 
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
@@ -98,6 +116,60 @@ class NesineActivity : Activity() {
         }
     }
 
+    private fun captureVisiblePageText(showToast: Boolean = false) {
+        if (!::webView.isInitialized) return
+        val script = """
+            (function() {
+              return JSON.stringify({
+                url: String(location.href || ''),
+                title: String(document.title || ''),
+                text: String(document.body ? document.body.innerText : '').slice(0, 30000),
+                capturedAt: new Date().toISOString()
+              });
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(script) { encoded ->
+            try {
+                val decoded = JSONTokener(encoded ?: "null").nextValue() as? String ?: return@evaluateJavascript
+                val snapshot = JSONObject(decoded)
+                val pageText = snapshot.optString("text")
+                if (pageText.isBlank()) {
+                    if (showToast) Toast.makeText(this, "Henüz okunabilir sayfa metni bulunamadı.", Toast.LENGTH_SHORT).show()
+                    return@evaluateJavascript
+                }
+                val signature = (snapshot.optString("url") + "|" + pageText).hashCode()
+                if (signature == lastSnapshotHash) {
+                    if (showToast) Toast.makeText(this, "Sayfa verisi zaten kayıtlı; yeni değişiklik yok.", Toast.LENGTH_SHORT).show()
+                    return@evaluateJavascript
+                }
+                lastSnapshotHash = signature
+                val prefs = getSharedPreferences("skorze_nesine_capture", MODE_PRIVATE)
+                val history = runCatching { JSONArray(prefs.getString("snapshots", "[]") ?: "[]") }.getOrDefault(JSONArray())
+                history.put(snapshot)
+                while (history.length() > 300) history.remove(0)
+                prefs.edit()
+                    .putString("latest_snapshot", snapshot.toString())
+                    .putString("snapshots", history.toString())
+                    .putLong("last_capture_ms", System.currentTimeMillis())
+                    .apply()
+                if (showToast) Toast.makeText(this, "Görünen sayfa metni kaydedildi. Maç ve sonuç alanları ayrıca doğrulanacak.", Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+                if (showToast) Toast.makeText(this, "Sayfa verisi okunamadı.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        captureHandler.removeCallbacks(captureLoop)
+        captureHandler.post(captureLoop)
+    }
+
+    override fun onPause() {
+        captureHandler.removeCallbacks(captureLoop)
+        super.onPause()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         webView.saveState(outState)
         super.onSaveInstanceState(outState)
@@ -109,6 +181,7 @@ class NesineActivity : Activity() {
     }
 
     override fun onDestroy() {
+        captureHandler.removeCallbacks(captureLoop)
         webView.destroy()
         super.onDestroy()
     }
