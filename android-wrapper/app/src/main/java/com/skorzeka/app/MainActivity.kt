@@ -3,7 +3,6 @@ package com.skorzeka.app
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -14,25 +13,6 @@ import androidx.webkit.WebViewAssetLoader
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var assetLoader: WebViewAssetLoader
-
-    inner class SkorzeBridge {
-        @JavascriptInterface
-        fun openNesine() {
-            runOnUiThread {
-                try {
-                    startActivity(Intent(this@MainActivity, NesineActivity::class.java))
-                } catch (error: Exception) {
-                    android.widget.Toast.makeText(this@MainActivity, "Nesine açılamadı: " + (error.message ?: "Bilinmeyen hata"), android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun getNesineCapture(): String {
-            return getSharedPreferences("skorze_nesine_capture", MODE_PRIVATE)
-                .getString("snapshots", "[]") ?: "[]"
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,12 +46,9 @@ class MainActivity : Activity() {
                     request?.url?.let { assetLoader.shouldInterceptRequest(it) }
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    if (isLocalApp(android.net.Uri.parse(url))) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
-                    else view?.removeJavascriptInterface("SkorzeAndroid")
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (isLocalApp(android.net.Uri.parse(url))) view?.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -86,7 +63,6 @@ class MainActivity : Activity() {
             }
         }
 
-        webView.addJavascriptInterface(SkorzeBridge(), "SkorzeAndroid")
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         if (savedInstanceState == null) {
