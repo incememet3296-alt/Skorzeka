@@ -85,7 +85,6 @@ class NesineActivity : Activity() {
         }
         bar.addView(back)
         bar.addView(title)
-        bar.addView(transfer)
         bar.addView(close)
 
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
@@ -96,53 +95,6 @@ class NesineActivity : Activity() {
             webView.loadUrl("https://www.nesine.com/")
         } else {
             webView.restoreState(savedInstanceState)
-        }
-    }
-
-    private fun captureVisiblePageText() {
-        webView.evaluateJavascript(
-            """
-            (function() {
-              const visible = (el) => {
-                const style = window.getComputedStyle(el);
-                const rect = el.getBoundingClientRect();
-                return style.display !== 'none' && style.visibility !== 'hidden' &&
-                  rect.width > 0 && rect.height > 0;
-              };
-              const selectors = [
-                '[class*="kupon" i]', '[id*="kupon" i]',
-                '[class*="coupon" i]', '[id*="coupon" i]',
-                '[class*="betslip" i]', '[id*="betslip" i]',
-                '[class*="bet-slip" i]', '[id*="bet-slip" i]',
-                '[aria-label*="kupon" i]', '[data-testid*="coupon" i]',
-                '[data-testid*="bet-slip" i]'
-              ].join(',');
-              const candidates = Array.from(document.querySelectorAll(selectors))
-                .filter(visible)
-                .map(el => (el.innerText || '').trim())
-                .filter(text => text.length > 40 && text.length < 30000 &&
-                  /(oran|mac sonucu|gol|kupon|misli)/i.test(text))
-                .sort((a, b) => b.length - a.length);
-              if (candidates.length) return candidates[0];
-              return document.body ? document.body.innerText : '';
-            })()
-            """.trimIndent()
-        ) { raw ->
-            val text = try {
-                org.json.JSONTokener(raw ?: "\"\"").nextValue() as? String ?: ""
-            } catch (_: Exception) {
-                ""
-            }
-            if (text.isBlank()) {
-                Toast.makeText(this, "Sayfada aktarılabilir metin bulunamadı.", Toast.LENGTH_LONG).show()
-                return@evaluateJavascript
-            }
-            getSharedPreferences("skorze_bridge", MODE_PRIVATE)
-                .edit()
-                .putString("pending_nesine_coupon_text", text.take(80000))
-                .apply()
-            Toast.makeText(this, "Kupon içeriği SKORZE AI'ye aktarıldı.", Toast.LENGTH_SHORT).show()
-            finish()
         }
     }
 
