@@ -135,7 +135,7 @@ class MatchSourceActivity : Activity() {
               function isMatchDetail() {
                 try {
                   var path = new URL(location.href).pathname;
-                  return /\\/(mac|match|matches|game|event)\\//i.test(path);
+                  return /\/(mac|match|matches|game|event)\//i.test(path);
                 } catch (_) { return false; }
               }
               function captureVisibleMatch() {
@@ -148,9 +148,9 @@ class MatchSourceActivity : Activity() {
                   .filter(Boolean).slice(0, 50);
                 var visibleText = (document.body.innerText || document.body.textContent || '').trim();
                 if (visibleText.length < 80) return;
-                var candidates = [title].concat(headings).concat(visibleText.split(/\\r?\\n/).slice(0, 30));
+                var candidates = [title].concat(headings).concat(visibleText.split(/\r?\n/).slice(0, 30));
                 var hasTeams = candidates.some(function(value) {
-                  return /.{2,65}\\s+(?:vs?\\.?|versus|[-–—])\\s+.{2,65}/i.test(value || '');
+                  return /.{2,65}\s+(?:vs?\.?|versus|[-–—])\s+.{2,65}/i.test(value || '');
                 });
                 if (!hasTeams) return;
                 var payload = {
