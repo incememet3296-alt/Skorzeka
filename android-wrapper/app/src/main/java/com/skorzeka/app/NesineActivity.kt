@@ -123,7 +123,7 @@ class NesineActivity : Activity() {
               return JSON.stringify({
                 url: String(location.href || ''),
                 title: String(document.title || ''),
-                text: String(document.body ? document.body.innerText : '').slice(0, 30000),
+                text: String(document.body ? document.body.innerText : '').slice(0, 12000),
                 capturedAt: new Date().toISOString()
               });
             })();
@@ -146,7 +146,7 @@ class NesineActivity : Activity() {
                 val prefs = getSharedPreferences("skorze_nesine_capture", MODE_PRIVATE)
                 val history = runCatching { JSONArray(prefs.getString("snapshots", "[]") ?: "[]") }.getOrDefault(JSONArray())
                 history.put(snapshot)
-                while (history.length() > 300) history.remove(0)
+                while (history.length() > 40) history.remove(0)
                 prefs.edit()
                     .putString("latest_snapshot", snapshot.toString())
                     .putString("snapshots", history.toString())
