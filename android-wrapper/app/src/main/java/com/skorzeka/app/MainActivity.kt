@@ -27,16 +27,6 @@ class MainActivity : Activity() {
             }
         }
 
-        @JavascriptInterface
-        fun openMatchSource(source: String) {
-            runOnUiThread {
-                try {
-                    startActivity(Intent(this@MainActivity, MatchSourceActivity::class.java).putExtra("source", source))
-                } catch (error: Exception) {
-                    android.widget.Toast.makeText(this@MainActivity, "Kaynak açılamadı: " + (error.message ?: "Bilinmeyen hata"), android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,26 +88,6 @@ class MainActivity : Activity() {
             webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
         } else {
             webView.restoreState(savedInstanceState)
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (!::webView.isInitialized) return
-        val prefs = getSharedPreferences("skorze_bridge", MODE_PRIVATE)
-        val couponText = prefs.getString("pending_nesine_coupon_text", null)
-        val sourcePage = prefs.getString("pending_external_match_page", null)
-        if (couponText == null && sourcePage == null) return
-        prefs.edit().remove("pending_nesine_coupon_text").remove("pending_external_match_page").apply()
-        webView.post {
-            if (couponText != null) {
-                val quoted = org.json.JSONObject.quote(couponText)
-                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('skorze:nesine-coupon',{detail:$quoted}));", null)
-            }
-            if (sourcePage != null) {
-                val quoted = org.json.JSONObject.quote(sourcePage)
-                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('skorze:external-match-page',{detail:$quoted}));", null)
-            }
         }
     }
 
