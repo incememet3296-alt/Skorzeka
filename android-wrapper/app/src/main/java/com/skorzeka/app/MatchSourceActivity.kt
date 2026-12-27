@@ -89,6 +89,7 @@ class MatchSourceActivity : Activity() {
                         analyzeButton.visibility = android.view.View.VISIBLE
                         analyzeButton.isEnabled = true
                         analyzeButton.text = "⚡ Bu maçı analiz et"
+                        installAutoCapture()
                     } else {
                         analyzeButton.visibility = android.view.View.GONE
                     }
@@ -120,6 +121,75 @@ class MatchSourceActivity : Activity() {
         setContentView(root)
 
         if (savedInstanceState == null) webView.loadUrl(sourceUrl(sourceName)) else webView.restoreState(savedInstanceState)
+    }
+
+    private fun installAutoCapture() {
+        val sourceLiteral = org.json.JSONObject.quote(sourceName)
+        val script = """
+            (function() {
+              if (window.__skorzeAutoCaptureInstalled) return 'already_installed';
+              window.__skorzeAutoCaptureInstalled = true;
+              var lastUrl = '';
+              var timer = null;
+              var lastObservedUrl = location.href;
+              function isMatchDetail() {
+                try {
+                  var path = new URL(location.href).pathname;
+                  return /\\/(mac|match|matches|game|event)\\//i.test(path);
+                } catch (_) { return false; }
+              }
+              function captureVisibleMatch() {
+                if (!isMatchDetail() || !document.body || !window.SkorzePageBridge) return;
+                var url = location.href;
+                if (lastUrl === url) return;
+                var title = document.title || '';
+                var headings = Array.from(document.querySelectorAll('h1,h2,h3,[role="heading"]'))
+                  .map(function(n){ return (n.innerText || n.textContent || '').trim(); })
+                  .filter(Boolean).slice(0, 50);
+                var visibleText = (document.body.innerText || document.body.textContent || '').trim();
+                if (visibleText.length < 80) return;
+                var candidates = [title].concat(headings).concat(visibleText.split(/\\r?\\n/).slice(0, 30));
+                var hasTeams = candidates.some(function(value) {
+                  return /.{2,65}\\s+(?:vs?\\.?|versus|[-–—])\\s+.{2,65}/i.test(value || '');
+                });
+                if (!hasTeams) return;
+                var payload = {
+                  source: $sourceLiteral,
+                  title: title,
+                  url: url,
+                  captured_at: new Date().toISOString(),
+                  headings: headings,
+                  stat_rows: Array.from(document.querySelectorAll('[role="row"],[data-testid*="stat"],[class*="stat"]'))
+                    .map(function(n){ return (n.innerText || n.textContent || '').trim(); })
+                    .filter(function(t){ return t.length > 2 && t.length < 500; }).slice(0, 120),
+                  json_ld: Array.from(document.querySelectorAll('script[type="application/ld+json"]'))
+                    .map(function(n){ return n.textContent || ''; }).slice(0, 12),
+                  text: visibleText.slice(0, 60000)
+                };
+                lastUrl = url;
+                window.SkorzePageBridge.sendPage(JSON.stringify(payload));
+              }
+              function scheduleCapture() {
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(captureVisibleMatch, 1600);
+              }
+              try {
+                new MutationObserver(scheduleCapture).observe(document.documentElement, {
+                  childList: true, subtree: true, characterData: true
+                });
+              } catch (_) {}
+              setInterval(function() {
+                if (location.href !== lastObservedUrl) {
+                  lastObservedUrl = location.href;
+                  lastUrl = '';
+                  scheduleCapture();
+                }
+              }, 700);
+              scheduleCapture();
+              return 'watching';
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(script, null)
     }
 
     private fun captureCurrentPage() {
