@@ -378,10 +378,10 @@ export default function BettingBrowser({ externalPage = null }) {
   const pageTextLength = sourcePage?.text?.length || 0;
 
   return <div className="betting-browser-page">
-    <div className="page-title"><div><div className="eyebrow">SKORZE AI / HARİCİ MAÇ KAYNAKLARI</div><h1>Maç verisini <em>oku ve analiz et.</em></h1><p>SofaScore, FotMob veya Flashscore'u uygulama içinde aç. Maç sayfasındaki “Bu maçı analiz et” düğmesiyle görünen bilgileri SKORZE AI'ye aktar.</p></div></div>
+    <div className="page-title"><div><div className="eyebrow">SKORZE AI / HARİCİ MAÇ KAYNAKLARI</div><h1>Maç verisini <em>oku ve analiz et.</em></h1><p>SofaScore, FotMob veya Flashscore'u uygulama içinde aç. Maç detay sayfasına girdiğinde görünen bilgiler otomatik okunur ve uygun maçla eşleştirilir.</p></div></div>
     <section className="surface" style={{padding:22,maxWidth:900,marginBottom:18}}>
       <b>Harici kaynaklarda maç ara</b>
-      <p className="muted" style={{fontSize:13}}>Kaynak seç, maçın detay sayfasına gir ve sayfanın altındaki analiz düğmesine dokun.</p>
+      <p className="muted" style={{fontSize:13}}>Kaynak seçip maçın detay sayfasını aç. Uygun sayfalarda otomatik aktarım başlar; gerekirse alttaki düğmeyle elle yeniden okutabilirsin.</p>
       <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
         {["SofaScore","FotMob","Flashscore"].map(source => <button key={source} type="button" className="btn-primary" onClick={() => {
           if (window.SkorzeAndroid?.openMatchSource) window.SkorzeAndroid.openMatchSource(source.toLowerCase());
